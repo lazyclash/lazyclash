@@ -17,7 +17,8 @@ import (
 
 func TestDNSQueryFromSettings(t *testing.T) {
 	m, b := coreEditorModel(t, network.DNSOverrideID, false)
-	m.closeNetwork()
+	m, _ = update(m, key("enter"))
+	m.network.Textarea(network.NameserversID).SetValue("192.0.2.17")
 	m.layout()
 	calls := 0
 	b.probeDNSIPv4 = func(name string, source app.ConfigSource) (app.DNSProbeResult, app.DNSProbeResult) {
@@ -55,7 +56,7 @@ func TestDNSQueryFromSettings(t *testing.T) {
 		t.Fatal("addresses not split")
 	}
 	m, _ = clickTarget(t, m, "ports.cancel")
-	if m.network.Open || m.focus != network.DNSQueryID || b.requests != 0 || calls != 1 {
+	if !m.network.Open || m.network.Kind != network.DNSOverrideID || m.network.Focus != network.DNSQueryID || m.network.Textarea(network.NameserversID).Value() != "192.0.2.17" || b.requests != 0 || calls != 1 {
 		t.Fatal("lookup modified settings or lost focus")
 	}
 }
@@ -189,10 +190,10 @@ func TestDNSDeleteResizeReturnsToCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.network = network.NewCoreEditor(network.DNSOverrideID, m.snapshot, m.locale)
-	m.activateNetwork("ports.dnsRoutes")
 	size := tea.WindowSizeMsg{Width: 80, Height: 24}
-	m, _ = update(m, size)
 	const row = "ports.route.row.0"
+	m.network.Focus, m.network.Reveal = row, true
+	m, _ = update(m, size)
 	m, _ = clickTarget(t, m, row)
 	m, _ = update(m, key("d"), special(tea.KeyTab))
 	if m.network.Focus != "ports.route.confirm" {
@@ -229,7 +230,6 @@ func TestDNSQueryRuleReturnsToDraft(t *testing.T) {
 	m.layout()
 	m, _ = update(m, special(tea.KeyEnter))
 	m.network.Textarea(network.NameserversID).SetValue("unsaved")
-	m.activateNetwork("ports.dnsRoutes")
 	for i, want := range []string{"host18.example", ""} {
 		id := fmt.Sprintf("ports.route.row.%d", 18+i)
 		m.network.Focus, m.network.Reveal = id, true

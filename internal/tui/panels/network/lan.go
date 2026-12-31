@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -16,6 +17,8 @@ import (
 )
 
 const (
+	AccessRulesID     = "settings.accessRules"
+	ProxyAuthID       = "settings.proxyAuth"
 	AllowLANID        = "ports.allowLAN"
 	BindAddressID     = "ports.bindAddress"
 	AllowedNetworksID = "ports.allowedNetworks"
@@ -104,7 +107,9 @@ func (m Editor) drawNetworkAccess(d *modal.Document) {
 		}
 		d.Blank()
 		hint := "access.bindHint"
-		if len(p.Access.BindMenu.items) == 0 {
+		if p.Access.BindMenu.request != nil {
+			hint = "access.bindInputHint"
+		} else if len(p.Access.BindMenu.items) == 0 {
 			hint = "access.bindManualHint"
 		}
 		if address := next.ConfiguredBindAddress(); len(issues) == 0 && address != p.Current.ConfiguredBindAddress() {
@@ -152,11 +157,7 @@ func (m Editor) reviewNetworkAccess(d *modal.Document) {
 	before, after := p.Plan.Current, p.Plan.Proposed
 	if p.Kind == "lan" {
 		if before.AllowLAN != after.AllowLAN {
-			from, to := m.Locale.T("dashboard.control.off"), m.Locale.T("dashboard.control.on")
-			if !after.AllowLAN {
-				from, to = to, from
-			}
-			d.ReviewRow(m.Locale.T("settings.allowLAN"), from+" → "+to)
+			d.ReviewRow(m.Locale.T("settings.allowLAN"), boolChange(before.AllowLAN, after.AllowLAN))
 		}
 		old, next := before.ConfiguredBindAddress(), after.ConfiguredBindAddress()
 		if old != next {
@@ -181,6 +182,39 @@ func (m Editor) reviewNetworkAccess(d *modal.Document) {
 				return m.Locale.T("access.unset")
 			}
 			d.ReviewRow(m.Locale.T(AccessKey(field.id)), show(field.old)+" → "+show(field.next))
+		}
+	}
+}
+
+func AccessRulesSummary(s app.RuntimeSettings, locale i18n.Localizer) string {
+	if s.LANAllowedIPs == mihomo.DefaultLANAllowedIPs && s.LANDisallowedIPs == "" {
+		return locale.T("access.rulesDefault")
+	}
+	if s.DeniesAllSources() {
+		return locale.T("access.rulesDenyAll")
+	}
+	return locale.T("access.rulesCounts", len(strings.Fields(s.LANAllowedIPs)), len(strings.Fields(s.LANDisallowedIPs)))
+}
+
+// Access policy and accounts also apply to local clients. These links remain
+// available when the LAN listener is disabled or its switch is still a draft.
+func (m Editor) accessLinks(d *modal.Document) {
+	p, tr := m.Panel, m.Locale.T
+	users := tr("settings.authNotConfigured")
+	switch count := p.Current.ProxyUserCount; {
+	case count == 1:
+		users = tr("settings.authOneUser")
+	case count > 1:
+		users = tr("settings.authUserCount", count)
+	}
+	d.Blank()
+	for _, link := range []struct{ id, value string }{
+		{AccessRulesID, AccessRulesSummary(p.Current, m.Locale)},
+		{ProxyAuthID, users},
+	} {
+		m.Rows.Choice(d, link.id, tr(link.id)+"  ·  "+link.value, p.Focus, "", " "+m.Rows.Icons.Glyph(widget.IconDetail))
+		if i := len(d.Targets) - 1; i >= 0 && d.Targets[i].ID == link.id {
+			d.Targets[i].Tooltip = layout.Tooltip{Owner: link.id, Text: tr(link.id + ".tooltip"), HasConfigKey: true}
 		}
 	}
 }

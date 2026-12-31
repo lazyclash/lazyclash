@@ -183,19 +183,20 @@ func TestTUNHotSwitchNeverTouchesCoreManager(t *testing.T) {
 func TestTUNSwitchChoosesAPIFromEffectiveConfigAndReadsBackBothDirections(t *testing.T) {
 	const patch, reload, readback = "PATCH /configs", "PUT /configs?force=true", "GET /configs"
 	for _, tc := range []struct {
-		name, hijack, request string
-		ipv6Route             bool
+		name, request string
+		hijack        []string
+		ipv6Route     bool
 	}{
-		{"switch-only", "[]", patch, true},
-		{"internal-dns", "[any:53]", reload, true},
-		{"without-ipv6-route", "[]", reload, false},
+		{"switch-only", patch, []string{}, true},
+		{"internal-dns", reload, []string{"any:53"}, true},
+		{"without-ipv6-route", reload, []string{}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, base := installedApp(t)
 			s := attachTUN(t, a, base)
 			a.tunIPv6Available = func(context.Context) bool { return tc.ipv6Route }
-			override := []byte("dns: {enable: false}\ntun: {device: TestLink, dns-mode: disabled, dns-hijack: " + tc.hijack + "}\n")
-			testutil.NoError(t, editProfileOverrides(t, a, "", override))
+			testutil.NoError(t, editProfileOverrides(t, a, "", []byte("dns: {enable: false}\ntun: {dns-mode: native}\n")))
+			saveTestTUNSettings(t, a, mihomo.TUNSettings{Device: "TestLink", DNSMode: "disabled", DNSHijack: &tc.hijack})
 			_, path, _ := a.paths()
 			ordinary := read(t, path)
 			var calls []string
@@ -630,7 +631,7 @@ func TestTUNIPv6ReviewFollowsDeviceAndGeneration(t *testing.T) {
 	assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
 	for _, invalid := range []CoreSettingsEdit{
 		{Generation: original, IPv6: "on", DNS: &mihomo.DNSOverride{}},
-		{Generation: original, IPv6: "on", KeepAlive: &mihomo.KeepAliveSettings{}},
+		{Generation: original, IPv6: "on", Geo: &mihomo.GeoSchedule{}},
 		{Generation: original, IPv6: "off"},
 		{Generation: "changed", IPv6: "on"},
 	} {

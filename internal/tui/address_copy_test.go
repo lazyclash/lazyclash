@@ -2,6 +2,9 @@ package tui
 
 import (
 	"context"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -29,6 +32,17 @@ func addressCopyBackend(users ...string) *fakeBackend {
 		return "fixture-controller", nil
 	}
 	return b
+}
+
+func openAddressCopy(t *testing.T, b *fakeBackend, width, height int) Model {
+	t.Helper()
+	b.getSettings = func(ctx context.Context) (app.RuntimeSettings, error) {
+		return b.snapshot.RuntimeSettings, ctx.Err()
+	}
+	m := portsModel(t, b)
+	m.network.Focus, m.network.Reveal = network.CopyAddressID, true
+	m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: height})
+	return m
 }
 
 func observeAddressCopyStatus(t *testing.T, m Model, change string) Model {
@@ -65,8 +79,8 @@ func TestSavedAddressCopyFollowsObservedConfiguration(t *testing.T) {
 					if action == "single" {
 						users = users[:1]
 					}
-					m = focusedPortsEntry(addressCopyBackend(users...), 160, 45)
-					focusControl(&m, "settings.copyProxyAddress")
+					m = openAddressCopy(t, addressCopyBackend(users...), 160, 45)
+
 					result = m.copyProxyAddress()()
 					if action == "selected" {
 						m, _ = update(m, result, special(tea.KeyTab))
@@ -99,56 +113,73 @@ func TestSavedAddressCopyFollowsObservedConfiguration(t *testing.T) {
 	}
 }
 
-func TestSettingsCopyDoesNotFollowNavigation(t *testing.T) {
-	for _, destination := range []string{"tab", "return"} {
-		for _, stage := range []string{"account list", "address"} {
-			t.Run(destination+"/"+stage, func(t *testing.T) {
-				m := focusedPortsEntry(addressCopyBackend("first", "second"), 160, 45)
-				defer m.stopRuntime()
-				focusControl(&m, "settings.copyProxyAddress")
-				pending := m.copyProxyAddress()().(proxyCopyMsg)
-				if stage == "address" {
-					m, _ = update(m, pending, special(tea.KeyTab))
-					pending = m.networkKey(special(tea.KeyEnter))().(proxyCopyMsg)
-				}
-				m.layout()
-				if destination == "tab" {
-					m, _ = clickTarget(t, m, "settings.tab.network")
-					if m.settings.Tab.ID() != "settings.tab.network" {
-						t.Fatal("settings tab did not change")
-					}
-				} else {
-					m, _ = update(m, key("1"))
-					if m.page != "overview" {
-						t.Fatal("could not leave settings")
-					}
-					m, _ = update(m, key("7"))
-				}
-				focus := m.focus
-				m, _ = update(m, pending)
-				if m.network.Open {
-					m, _ = update(m, special(tea.KeyEnter))
-					if m.job == "settings.copyProxyAddress" {
-						t.Fatal("Enter on the new view selected an account from a late picker")
-					}
-					t.Fatal("old account picker appeared on the new view")
-				}
-				if m.page != "settings" || m.focus != focus || m.busy || m.notification.copyNotificationIndex() >= 0 {
-					t.Fatal("departed copy action interrupted the new settings view")
-				}
-			})
-		}
+func TestCancelledLookupNeverCopiesOrReopensAccounts(t *testing.T) {
+	for _, stage := range []string{"account list", "address"} {
+		t.Run(stage, func(t *testing.T) {
+			m := openAddressCopy(t, addressCopyBackend("first", "second"), 160, 45)
+			defer m.stopRuntime()
+			m.network.Mixed.SetValue("1234")
+			pending := m.copyProxyAddress()().(proxyCopyMsg)
+			if stage == "address" {
+				m, _ = update(m, pending, special(tea.KeyTab))
+				pending = m.networkKey(special(tea.KeyEnter))().(proxyCopyMsg)
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if m.acceptProxyCopy(pending) != nil || m.busy || m.notification.copyNotificationIndex() >= 0 {
+				t.Fatal("cancelled request wrote to the clipboard")
+			}
+			if !m.network.Open || m.network.Kind != "proxy" || m.network.Mixed.Value() != "1234" {
+				t.Fatal("late lookup replaced the port draft")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			m, _ = update(m, pending)
+			if m.network.Open || m.focus != "runtime-settings" {
+				t.Fatal("duplicate response reopened a dialog")
+			}
+		})
 	}
 }
 
 func TestProxyAccountPickerClosesOnConfigurationChange(t *testing.T) {
-	m := focusedPortsEntry(addressCopyBackend("first", "second"), 160, 45)
+	m := openAddressCopy(t, addressCopyBackend("first", "second"), 160, 45)
 	defer m.stopRuntime()
-	focusControl(&m, "settings.copyProxyAddress")
+
 	m, _ = update(m, m.copyProxyAddress()())
 	findTarget(t, m, network.CopyAccountID(1))
 	m = observeAddressCopyStatus(t, m, "reload")
-	if m.network.Open || hasAction(m.targets, network.CopyAccountID(1)) || m.notification.copyNotificationIndex() >= 0 {
+	if m.network.Kind == "copyProxy" || hasAction(m.targets, network.CopyAccountID(1)) || m.notification.copyNotificationIndex() >= 0 {
 		t.Fatal("old account choices remained available during the refresh")
+	}
+}
+
+func TestPortsShowSavedAddressWithDraftAndLongIPv6(t *testing.T) {
+	const host = "[2001:db8:1234:5678:90ab:cdef:1234:5678]"
+	for _, users := range [][]string{nil, {"one", "two"}} {
+		b := addressCopyBackend(users...)
+		saved := &b.snapshot.RuntimeSettings
+		saved.AllowLAN, saved.BindAddress = true, host
+		m := openAddressCopy(t, b, 120, 32)
+		defer m.stopRuntime()
+		m.network.Mixed.SetValue("4567")
+		for _, width := range []int{26, 40, 65} {
+			doc, _, _ := m.networkDocument(width)
+			user := ""
+			if len(users) != 0 {
+				user = m.tr("settings.proxyUserinfo")
+			}
+			var plain string
+			for _, line := range doc.Lines {
+				plain += strings.TrimSpace(ansi.Strip(line))
+			}
+			if !strings.Contains(plain, m.tr("access.savedAddress")) || !strings.Contains(plain, saved.ProxyAddress(user)) ||
+				!hasAction(doc.Targets, network.CopyAddressID) {
+				t.Fatalf("missing saved endpoint or copy control at %d: %s", width, plain)
+			}
+		}
+		if len(users) == 0 {
+			if write := m.copyProxyAddress(); write == nil || write() != tea.SetClipboard(saved.ProxyAddress(""))() {
+				t.Fatal("copied a draft endpoint")
+			}
+		}
 	}
 }

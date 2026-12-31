@@ -149,6 +149,7 @@ def check_configuration(instance):
     fixture_id = json.loads(cli('profile', 'show', 'fixture'))['id']
     assert initial['Applied'] == fixture_id, 'configuration checks require the fixture profile'
     initial_generation = generation()
+    default_device = live_config()['tun'].get('device')
 
     def record(profile_id):
         index = json.loads(library.read_bytes())
@@ -214,10 +215,18 @@ def check_configuration(instance):
         cli('profile', 'apply', full_profile)
         applied = runtime(full_profile, first_revision, expected_full(1, 'user-custom.invalid'))
         assert not applied['ProfilePending'] and applied['Service']['PID'] == initial['Service']['PID'], 'switching profiles replaced Mihomo'
-        global_yaml = b"sniffer: {enable: false, force-dns-mapping: true}\n"
-        profile_yaml = b"sniffer: {enable: false}\n"
+        def check_yaml_settings(concurrent, process):
+            live = live_config()
+            assert live['tcp-concurrent'] is concurrent and live['find-process-mode'] == process
+
+        check_yaml_settings(True, 'always')
+        global_yaml = (b"sniffer: {enable: false, force-dns-mapping: true}\n"
+                       b"tcp-concurrent: false\nfind-process-mode: strict\n")
+        profile_yaml = b"sniffer: {enable: false}\ntcp-concurrent: true\nfind-process-mode: 'off'\n"
         cli('profile', 'edit-overrides', '', body=global_yaml)
+        check_yaml_settings(False, 'strict')
         cli('profile', 'edit-overrides', full_profile, body=profile_yaml)
+        check_yaml_settings(True, 'off')
         global_override = profiles / 'global' / 'overrides' / 'default.yaml'
         profile_override = profiles / full_profile / 'overrides' / 'default.yaml'
         assert global_override.read_bytes() == global_yaml and profile_override.read_bytes() == profile_yaml
@@ -228,14 +237,20 @@ def check_configuration(instance):
         assert b'force-dns-mapping: true' in (current / 'config.yaml').read_bytes(), 'profile mapping discarded a global field'
         assert runtime(full_profile, first_revision, expected_full(1, 'user-custom.invalid'))['Service']['PID'] == applied['Service']['PID']
         cli('profile', 'edit-overrides', full_profile, body=b'')
+        check_yaml_settings(False, 'strict')
         cli('profile', 'edit-overrides', '', body=b'')
         assert not profile_override.exists() and not global_override.exists()
         # Live general settings must preserve the independent routing mode.
         before = live_config()
         assert before['tun']['enable'] is False, 'a subscription enabled TUN on an ordinary proxy'
-        assert before['tun']['device'] == 'foreign', 'the managed switch discarded the native TUN device'
+        assert accepted_source(full_profile, full(1).encode()) == first_revision
+        # Only the switch is managed explicitly in this fixture. Mihomo may
+        # supply a device name in GET /configs even when YAML omits it.
+        tun = re.search(rb'(?m)^tun:\n((?:[ \t]+[^\n]*\n)+)', (current / 'config.yaml').read_bytes())
+        assert tun and tun[1].strip() == b'enable: false', 'unset TUN fields leaked into generated YAML'
+        assert before['tun'].get('device') == default_device != 'foreign', 'the subscription replaced the core default device'
         assert before['mode'] == applied['Mode']['desired']
-        assert before['tcp-concurrent'] is False and before['find-process-mode'] == 'strict'
+        check_yaml_settings(True, 'always')
         temporary_mode = 'direct' if before['mode'] != 'direct' else 'rule'
         previous_log = applied['CoreSettings']['log_level']
         changed_log = 'debug' if previous_log != 'debug' else 'info'
@@ -243,10 +258,6 @@ def check_configuration(instance):
         try:
             for key, selection, expected in (
                 ('log-level', changed_log, changed_log),
-                ('tcp-concurrent', 'on', True),
-                ('find-process-mode', 'always', 'always'),
-                ('tcp-concurrent', 'off', False),
-                ('find-process-mode', 'strict', 'strict'),
                 ('log-level', previous_log, previous_log),
             ):
                 cli('settings', 'core', key, selection)
@@ -254,6 +265,7 @@ def check_configuration(instance):
                 assert active['Service']['PID'] == applied['Service']['PID'], f'{key} replaced the running process'
                 assert active['CoreSettings'][key.replace('-', '_')] == selection, f'{key} selection was not saved'
                 assert observed[key] == expected, f'{key} was not effective after selecting {selection}'
+                check_yaml_settings(True, 'always')
                 assert observed['mode'] == temporary_mode, f'{key} discarded the independent runtime mode'
         finally:
             live_config({'mode': before['mode']})
@@ -494,20 +506,22 @@ def check_configuration(instance):
         cli('profile', 'add', str(path), '--name', name)
         pid = status()['Service']['PID']
         cli('profile', 'apply', name)
-        pid = check_keepalive(15, pid, restarted=False)
+        keepalive_id = json.loads(cli('profile', 'show', name))['id']
+        pid = check_keepalive(90, pid)
         write(path, keepalive_profile(11))
         cli('profile', 'refresh', name)
-        pid = check_keepalive(15, pid, restarted=False)
-        cli('settings', 'core', 'keep-alive-idle', '50')
+        pid = check_keepalive(11, pid)
+        reset_test_start_count()
+        cli('profile', 'edit-overrides', '', body=b'keep-alive-idle: 50\n')
         pid = check_keepalive(50, pid)
-        cli('settings', 'core', 'disable-keep-alive', 'on')
+        cli('profile', 'edit-overrides', keepalive_id, body=b'disable-keep-alive: true\n')
         pid = check_keepalive(None, pid)
-        cli('settings', 'core', 'keep-alive-idle', '25')
-        assert status()['Service']['PID'] == pid, 'inactive timers must not interrupt connections'
+        cli('profile', 'edit-overrides', '', body=b'keep-alive-idle: 25\n')
+        check_keepalive(None, pid, restarted=False)
         reset_test_start_count()
         cli('core', 'stop')
-        cli('settings', 'core', 'keep-alive-idle', '11')
-        cli('settings', 'core', 'disable-keep-alive', 'off')
+        cli('profile', 'edit-overrides', '', body=b'')
+        cli('profile', 'edit-overrides', keepalive_id, body=b'')
         assert not json.loads(cli('status', '--json'))['Service']['Active']
         cli('core', 'start')
         check_keepalive(11, pid)

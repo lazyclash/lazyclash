@@ -5,19 +5,20 @@ import (
 	"strconv"
 	"strings"
 
+	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
-	basicID      = "ports.dnsBasic"
-	routesID     = "ports.dnsRoutes"
-	advancedID   = "ports.dnsAdvanced"
+	DNSModeID    = "ports.dnsMode"
+	DNSYAMLID    = "ports.dnsYAML"
 	menuID       = "ports.route.menu"
 	routeQueryID = "ports.route.query"
 	addID        = "ports.dnsAdd"
@@ -40,10 +41,10 @@ const (
 	doneID       = "ports.route.done"
 )
 
-var dnsTabs = []string{basicID, routesID, advancedID}
-
 type dnsEditor struct {
-	tab, page    string
+	page         string
+	YAML         DNSYAMLEditor
+	yamlOriginal string
 	rules        []mihomo.DNSRoute
 	index        int // -1 for a new rule. Inputs and switches are a private working copy.
 	real, suffix bool
@@ -53,16 +54,33 @@ type dnsEditor struct {
 	fromMenu     bool
 }
 
-func (p *Model) initDNS(s app.Snapshot) {
+func (p *Model) initDNS(s app.Snapshot, locale i18n.Localizer) {
 	c := p.Core
-	c.tab = basicID
 	if s.Service.Active && s.ServiceError == "" {
 		c.pid = s.Service.PID
 	}
 	p.Access.Inputs = make(map[string]*textinput.Model)
-	p.Access.Areas[bootstrapID] = widget.NewTextarea(s.DNSOverride.Bootstrap, "", 2)
-	p.Access.Areas[proxyDNSID] = widget.NewTextarea(s.DNSOverride.ProxyDNS, "", 2)
-	c.rules, _ = s.DNSOverride.RouteList()
+	p.loadDNS(s.DNSOverride, locale)
+}
+
+func (p *Model) loadDNS(d mihomo.DNSOverride, locale i18n.Localizer) bool {
+	areas := map[string]*textarea.Model{
+		NameserversID: widget.NewTextarea(d.Nameservers, "", 3),
+		bootstrapID:   widget.NewTextarea(d.Bootstrap, "", 2),
+		proxyDNSID:    widget.NewTextarea(d.ProxyDNS, "", 2),
+	}
+	for _, area := range areas {
+		if area.Err != nil {
+			p.Problem = locale.T("access.listTooLong")
+			if p.Core.YAML != nil {
+				return false
+			}
+		}
+	}
+	p.Access.Areas = areas
+	p.Core.DNS, p.Core.Enabled = d, !d.DisableDNS
+	p.Core.rules, _ = d.RouteList()
+	return true
 }
 
 func (p *Model) dnsInput(id, value, hint string) {
@@ -87,7 +105,13 @@ func (p *Model) dnsKey(key string) string {
 		}
 		return ""
 	}
-	if c.tab == routesID && c.Enabled && (p.Focus == addID || strings.HasPrefix(p.Focus, rowPrefix)) {
+	if key == "f2" {
+		return DNSModeID
+	}
+	if key == "ctrl+s" {
+		return "ports.save"
+	}
+	if p.Focus == addID || strings.HasPrefix(p.Focus, rowPrefix) {
 		if key == "a" {
 			return addID
 		}
@@ -100,20 +124,7 @@ func (p *Model) dnsKey(key string) string {
 			}
 		}
 	}
-	switch key {
-	case "left", "right":
-		if p.EditingText() || strings.HasPrefix(p.Focus, ModePrefix) || strings.HasPrefix(p.Focus, IPv6Prefix) {
-			return ""
-		}
-	case "ctrl+left", "ctrl+right":
-	default:
-		return ""
-	}
-	step := 1
-	if strings.HasSuffix(key, "left") {
-		step = -1
-	}
-	return dnsTabs[(slices.Index(dnsTabs, c.tab)+step+len(dnsTabs))%len(dnsTabs)]
+	return ""
 }
 
 func (m Editor) dnsAction(id string) (bool, tea.Cmd) {
@@ -126,30 +137,32 @@ func (m Editor) dnsAction(id string) (bool, tea.Cmd) {
 		m.routeAction(id)
 		return true, nil
 	}
-	if slices.Contains(dnsTabs, id) {
-		c.tab = id
-		p.dnsFocus(id)
-		p.Viewport.GotoTop()
+	if id == DNSModeID {
+		return true, m.switchDNSMode()
+	}
+	if c.YAML != nil {
+		if id == DNSYAMLID {
+			p.Focus = DNSYAMLID
+			return true, c.YAML.Focus()
+		}
+		return false, nil
+	}
+	switch id {
+	case addID:
+		p.editRule(-1)
+		return true, nil
+	case menuID:
+		return p.DNSRuleMenu(p.Focus), nil
+	case removeID:
+		if p.DNSRuleMenu(p.Focus) {
+			c.fromMenu = false
+			m.routeAction(removeID)
+		}
 		return true, nil
 	}
-	if c.tab == routesID && c.Enabled {
-		switch id {
-		case addID:
-			p.editRule(-1)
-			return true, nil
-		case menuID:
-			return p.DNSRuleMenu(p.Focus), nil
-		case removeID:
-			if p.DNSRuleMenu(p.Focus) {
-				c.fromMenu = false
-				m.routeAction(removeID)
-			}
-			return true, nil
-		}
-		if p.SelectDNSRule(id) {
-			p.editRule(c.index)
-			return true, nil
-		}
+	if p.SelectDNSRule(id) {
+		p.editRule(c.index)
+		return true, nil
 	}
 	return false, nil
 }
@@ -162,7 +175,7 @@ func (p *Model) saveDNSParent() {
 func (p *Model) SelectDNSRule(id string) bool {
 	c := p.Core
 	raw, ok := strings.CutPrefix(id, rowPrefix)
-	if !ok || p.Kind != DNSOverrideID || p.Step != "edit" || c == nil || !c.Enabled || c.tab != routesID || c.page != "" {
+	if !ok || p.Kind != DNSOverrideID || p.Step != "edit" || c == nil || c.YAML != nil || c.page != "" {
 		return false
 	}
 	i, err := strconv.Atoi(raw)
@@ -184,9 +197,12 @@ func (p *Model) DNSRuleMenu(id string) bool {
 	return true
 }
 
-func (p *Model) DNSRouteQuery(id string) (string, bool) {
+func (p *Model) DNSQueryDomain(id string) (string, bool) {
 	c := p.Core
-	if id != routeQueryID || c == nil || c.page != "dns.menu" {
+	if p.Kind == DNSOverrideID && c != nil && c.page == "" && id == DNSQueryID {
+		return "", true
+	}
+	if p.Kind != DNSOverrideID || id != routeQueryID || c == nil || c.page != "dns.menu" {
 		return "", false
 	}
 	return c.rules[c.index].Domain, true
@@ -215,7 +231,7 @@ func (p *Model) editRule(index int) {
 	if c.page == "" {
 		p.saveDNSParent()
 	}
-	c.tab, c.page, c.index = routesID, "dns.add", index
+	c.page, c.index = "dns.add", index
 	rule := c.currentRule()
 	if index >= 0 {
 		c.page = "dns.edit"
@@ -381,15 +397,14 @@ func (m Editor) routeError(err error) {
 func (m Editor) readDNS(d *mihomo.DNSOverride) bool {
 	p := m.Panel
 	for _, field := range []struct {
-		tab, id string
-		dest    *string
+		id   string
+		dest *string
 	}{
-		{basicID, NameserversID, &d.Nameservers}, {advancedID, bootstrapID, &d.Bootstrap}, {advancedID, proxyDNSID, &d.ProxyDNS},
+		{NameserversID, &d.Nameservers}, {bootstrapID, &d.Bootstrap}, {proxyDNSID, &d.ProxyDNS},
 	} {
 		area := p.Textarea(field.id)
 		value, err := mihomo.NormalizeServers(area.Value())
 		if area.Err != nil || err != nil {
-			p.Core.tab = field.tab
 			p.dnsFocus(field.id)
 			p.Problem = m.Locale.T("access.listTooLong")
 			if err != nil {

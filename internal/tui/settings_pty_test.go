@@ -36,15 +36,25 @@ func runSettingsPTY(t *testing.T, dns bool) {
 	b := &settingsPTYBackend{
 		coreSettings:    mihomo.DefaultGeneralSettings(),
 		runtimeSettings: app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097, AccessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs}},
-		fakeBackend: &fakeBackend{snapshot: app.Snapshot{
-			Installed: true, ConfigReady: true, HasRun: true,
-			Version: "v1.19.33", RunningVersion: "v1.19.33", MixedPort: 7897, Controller: "127.0.0.1:9097",
-			ControlSocket: "/home/example/.local/share/lazyclash/installation/runtime/control.sock",
-			Applied:       "settings-pty", AppliedName: "Settings preview", Generation: "settings-pty-generation",
-			Service:      service.Status{Active: true, State: "active", Enabled: true, EnableState: "enabled", Linger: true, LingerKnown: true, PID: 4242},
-			Mode:         app.ModeStatus{Desired: "rule", Actual: "rule", Running: true},
-			Capabilities: app.Capabilities{Backend: service.SystemdBackend, Autostart: app.Capability{Supported: true}, Scope: "user", Runtime: app.Capability{Supported: true}},
-		}},
+		customizationFixtureBackend: &customizationFixtureBackend{
+			saved: app.ProfileCustomization{HasGlobalOverride: true, GlobalOverrideEnabled: true, GlobalOverride: []byte("tcp-concurrent: true\n")},
+			fakeBackend: &fakeBackend{snapshot: app.Snapshot{
+				Installed: true, ConfigReady: true, HasRun: true,
+				Version: "v1.19.33", RunningVersion: "v1.19.33", MixedPort: 7897, Controller: "127.0.0.1:9097",
+				ControlSocket: "/home/example/.local/share/lazyclash/installation/runtime/control.sock",
+				Applied:       "settings-pty", AppliedName: "Settings preview", Generation: "settings-pty-generation",
+				Service:      service.Status{Active: true, State: "active", Enabled: true, EnableState: "enabled", Linger: true, LingerKnown: true, PID: 4242},
+				Mode:         app.ModeStatus{Desired: "rule", Actual: "rule", Running: true},
+				Capabilities: app.Capabilities{Backend: service.SystemdBackend, Autostart: app.Capability{Supported: true}, Scope: "user", Runtime: app.Capability{Supported: true}},
+			}}},
+	}
+	b.geoInventory = func(ctx context.Context) ([]app.GeoFile, error) {
+		return []app.GeoFile{
+			{Filename: "geoip.metadb", Size: 6 << 20, DefaultSource: true, State: app.GeoReady},
+			{Filename: "GeoSite.dat", Size: 4 << 20, DefaultSource: true, State: app.GeoReady},
+			{Filename: "GeoIP.dat", DefaultSource: true, State: app.GeoMissing},
+			{Filename: "ASN.mmdb", DefaultSource: true, State: app.GeoMissing},
+		}, ctx.Err()
 	}
 	if dns {
 		b.dnsOverride = mihomo.DNSOverride{
@@ -115,16 +125,17 @@ func runSettingsPTY(t *testing.T, dns bool) {
 		"scrollbar_saves": b.scrollbars.Load(), "scrollbars_hidden": saved.HideScrollbars,
 		"theme_saves": b.themes.Load(), "theme": saved.Theme,
 		"icon_saves": b.icons.Load(), "icon_style": saved.IconStyle,
-		"core_changes": coreChanges,
-		"auth_changes": authCounts,
-		"bind_address": bindAddress,
-		"dns_saves":    dnsSaves,
-		"dns_lookups":  dnsLookups,
+		"core_changes":    coreChanges,
+		"override_writes": b.overrideWrites,
+		"auth_changes":    authCounts,
+		"bind_address":    bindAddress,
+		"dns_saves":       dnsSaves,
+		"dns_lookups":     dnsLookups,
 	})
 }
 
 type settingsPTYBackend struct {
-	*fakeBackend
+	*customizationFixtureBackend
 	mu                                                      sync.Mutex
 	preferences                                             prefs.Values
 	coreSettings                                            mihomo.GeneralSettings
@@ -165,6 +176,19 @@ func (b *settingsPTYBackend) SetCoreSetting(ctx context.Context, key, value stri
 	return nil
 }
 
+func (b *settingsPTYBackend) SaveOverrideEdit(ctx context.Context, edit app.OverrideEdit, confirm *app.CoreRestartConfirmation) (*app.CoreRestartConfirmation, error) {
+	if confirm == nil {
+		changed, err := mihomo.ConfigTCPListenerPolicyChanged(edit.Document.Bytes, edit.Text)
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			return &app.CoreRestartConfirmation{}, nil
+		}
+	}
+	return b.customizationFixtureBackend.SaveOverrideEdit(ctx, edit, confirm)
+}
+
 func (b *settingsPTYBackend) SaveCoreSettings(ctx context.Context, edit app.CoreSettingsEdit, confirm *app.CoreRestartConfirmation) (*app.CoreRestartConfirmation, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -191,18 +215,17 @@ func (b *settingsPTYBackend) SaveCoreSettings(ctx context.Context, edit app.Core
 		b.dnsSaves = append(b.dnsSaves, next.Enabled)
 		return nil, nil
 	}
-	if os.Getenv("LAZYCLASH_SETTINGS_PTY_KEEPALIVE_RESTART") == "1" && confirm == nil {
+	if os.Getenv("LAZYCLASH_SETTINGS_PTY_GEO_RESTART") == "1" && confirm == nil {
 		return &app.CoreRestartConfirmation{}, nil
 	}
 	prev := b.coreSettings
-	next, err := prev.WithKeepAlive(*edit.KeepAlive)
+	next, err := prev.WithGeoSchedule(*edit.Geo)
 	if err != nil {
 		return nil, err
 	}
 	for _, change := range [][3]string{
-		{"disable-keep-alive", prev.DisableKeepAlive, next.DisableKeepAlive},
-		{"keep-alive-idle", prev.KeepAliveIdle, next.KeepAliveIdle},
-		{"keep-alive-interval", prev.KeepAliveInterval, next.KeepAliveInterval},
+		{"geo-auto-update", prev.GeoAutoUpdate, next.GeoAutoUpdate},
+		{"geo-update-interval", prev.GeoUpdateInterval, next.GeoUpdateInterval},
 	} {
 		if change[1] != change[2] {
 			b.coreChanges = append(b.coreChanges, [2]string{change[0], change[2]})

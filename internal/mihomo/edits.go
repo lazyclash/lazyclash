@@ -50,7 +50,6 @@ const (
 	EditSourceSettings      EditSource = "settings"
 	EditSourceTUN           EditSource = "tun"
 	EditSourceAutomatic     EditSource = "automatic"
-	EditSourceNative        EditSource = "native"
 )
 
 type RulePosition string

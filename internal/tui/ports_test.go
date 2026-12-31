@@ -17,7 +17,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
 
@@ -31,13 +30,21 @@ func focusedPortsEntry(backend *fakeBackend, width, height int) Model {
 func portsModel(t *testing.T, backend *fakeBackend) Model {
 	t.Helper()
 	m := focusedPortsEntry(backend, 120, 32)
+	previousMessage, wantMessage := m.message, ""
 	m, cmd := clickTarget(t, m, "runtime-settings")
-	if !m.network.Open || !m.busy || m.network.Step != "loading" {
-		t.Fatal("runtime settings did not load asynchronously")
+	if backend.snapshot.ConfigReady && backend.snapshot.Generation != "" {
+		wantMessage = previousMessage
+		if cmd != nil || m.network.Current != backend.snapshot.RuntimeSettings {
+			t.Fatal("expected the saved proxy settings on the first frame")
+		}
+	} else {
+		if !m.network.Opening() || !m.busy || m.dashboardDimmed() {
+			t.Fatal("the fallback read should keep the page visible")
+		}
+		m, _ = update(m, actionCmd(t, cmd)())
 	}
-	m, _ = update(m, actionCmd(t, cmd)())
-	if m.busy || m.network.Step != "edit" || m.message != "" {
-		t.Fatal("runtime settings did not reach the edit form")
+	if m.busy || m.network.Step != "edit" || m.message != wantMessage {
+		t.Fatalf("runtime settings did not reach the edit form, busy=%v step=%q message=%q expected=%q", m.busy, m.network.Step, m.message, wantMessage)
 	}
 	return m
 }
@@ -70,6 +77,8 @@ func TestSettingsOpensProxyPortEditorWithoutApplying(t *testing.T) {
 	reads, writes := 0, 0
 	backend := &fakeBackend{snapshot: onboardingDefaultSnapshot()}
 	backend.snapshot.MixedPort = 17890
+	backend.snapshot.Generation = "saved-ports"
+	backend.snapshot.RuntimeSettings = app.RuntimeSettings{MixedPort: 17890, ControllerPort: 19090}
 	backend.snapshot.Controller = "http://private-user:private-password@127.0.0.1:19090/private-path?token=private-token#private-fragment"
 	backend.getSettings = func(context.Context) (app.RuntimeSettings, error) {
 		reads++
@@ -81,11 +90,10 @@ func TestSettingsOpensProxyPortEditorWithoutApplying(t *testing.T) {
 	}
 	m := focusedPortsEntry(backend, 160, 60)
 	m, cmd := clickTarget(t, m, "runtime-settings")
-	if m.page != "settings" || !m.network.Open || !m.busy || m.network.Step != "loading" || reads != 0 || writes != 0 {
-		t.Fatal("settings action did not open the existing settings dialog with an asynchronous read")
+	if m.page != "settings" || !m.network.Open || m.busy || m.network.Step != "edit" || reads != 0 || writes != 0 || cmd != nil {
+		t.Fatal("the saved port form was not ready on the first frame")
 	}
-	m, _ = update(m, actionCmd(t, cmd)())
-	if m.busy || m.network.Step != "edit" || reads != 1 || writes != 0 || m.network.Mixed.Value() != "17890" || m.network.Current.ControllerPort != 19090 {
+	if m.network.Mixed.Value() != "17890" || m.network.Current.ControllerPort != 19090 {
 		t.Fatal("settings action applied settings or failed to show the current configured ports")
 	}
 	plain := ansi.Strip(m.screen)
@@ -133,7 +141,14 @@ func finishDirectSave(t *testing.T, m Model, apply tea.Cmd) Model {
 	if !m.busy || m.network.Step != "applying" || apply == nil {
 		t.Fatalf("ordinary change stopped at %s: %s", m.network.Step, m.network.Problem)
 	}
+	parent := m.network.Parent
 	m, _ = update(m, actionCmd(t, apply)())
+	if parent != nil && parent.Kind == "lan" {
+		if m.busy || !m.network.Open || m.network.Kind != "lan" || m.network.Focus != parent.Focus {
+			t.Fatal("save did not return to the originating LAN control")
+		}
+		return m
+	}
 	if m.network.Open || m.busy || !m.network.Applied || m.focus != m.network.ReturnFocus {
 		t.Fatal("save did not return to its originating control")
 	}
@@ -654,7 +669,7 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 		t.Fatal("external control review needs a restart action and safe initial focus")
 	}
 	plain := ansi.Strip(strings.Join(doc.Lines, "\n"))
-	for _, want := range []string{"127.0.0.1:9097 → 127.0.0.1:9098", m.tr("access.secretChange"), "https://two.example", "[::1]:9443", "0 → 16", m.tr("ports.restart_warning")} {
+	for _, want := range []string{"127.0.0.1:9097 → 127.0.0.1:9098", "false → true", m.tr("access.secretChange"), "https://two.example", "[::1]:9443", "0 → 16", m.tr("ports.restart_warning")} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("review omitted %q", want)
 		}
@@ -771,8 +786,8 @@ func TestExternalControlCanEnableHTTPFromDisabled(t *testing.T) {
 		getSettings: func(context.Context) (app.RuntimeSettings, error) { return current, nil },
 	}
 	m := focusedPortsEntry(b, 120, 60)
-	if plain := ansi.Strip(m.screen); !strings.Contains(plain, m.tr("settings.externalControl")) || !hasAction(m.targets, settings.ExternalControlToggleID) {
-		t.Fatalf("settings did not show the external controller switch: %s", plain)
+	if plain := ansi.Strip(m.screen); !strings.Contains(plain, m.tr("settings.externalControl")) || !hasAction(m.targets, "settings.externalControl") {
+		t.Fatalf("settings did not show the external controller link: %s", plain)
 	}
 	m, cmd := clickTarget(t, m, "settings.externalControl")
 	m, _ = update(m, actionCmd(t, cmd)())

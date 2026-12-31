@@ -23,6 +23,13 @@ func installerManager(t *testing.T) *Manager {
 	return &Manager{HomeDir: home, ConfigDir: filepath.Join(home, ".config", "lazyclash", "shell"), StateDir: filepath.Join(home, ".cache", "lazyclash", "shell")}
 }
 
+func removeTestInstallation(m *Manager, shell string) error {
+	owner := testOwner(900)
+	owner.Shell = shell
+	_, err := m.requestUninstall(owner)
+	return err
+}
+
 func writeStartup(t *testing.T, path, value string) {
 	t.Helper()
 	testutil.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
@@ -92,7 +99,14 @@ func TestInstallationDetectsShadowedStartupFile(t *testing.T) {
 			if err := m.Install(shell); err == nil || startupValue(t, old) != installed || startupValue(t, next) != "# new login\n" {
 				t.Fatal("moved a startup reference without approval")
 			}
-			testutil.NoError(t, m.removeInstallation())
+			owner := testOwner(900)
+			owner.Shell = shell
+			m.caller = func() (Identity, error) { return owner, nil }
+			if s, err := m.Current(); err != nil || !s.CanManage(RemoveIntegration) || s.CanManage(RepairIntegration) {
+				t.Fatalf("shadowed startup should offer removal only: %+v, %v", s, err)
+			}
+			_, err := m.ManageCurrent(shell, RemoveIntegration)
+			testutil.NoError(t, err)
 			if startupValue(t, old) != "# original\n" || startupValue(t, next) != "# new login\n" {
 				t.Fatal("uninstall must remove only the previously installed reference")
 			}
@@ -172,7 +186,8 @@ func TestUpdateOutdatedHookPreservesReferencesAndSessionIntent(t *testing.T) {
 	if err != nil || s.State != "outdated" || s.ActivationCommand != "" {
 		t.Fatalf("outdated hook status: %+v, %v", s, err)
 	}
-	testutil.NoError(t, m.UpdateCurrent())
+	_, err = m.ManageCurrent("bash", UpdateIntegration)
+	testutil.NoError(t, err)
 	if startupValue(t, rc) != beforeRC || startupValue(t, receipt.Script) != expected {
 		t.Fatal("update should replace only the receipt-owned hook")
 	}
@@ -184,7 +199,9 @@ func TestUpdateOutdatedHookPreservesReferencesAndSessionIntent(t *testing.T) {
 
 func TestUpdateAfterHookRemovalDoesNotReinstall(t *testing.T) {
 	m := stateManager(t, testOwner(100))
-	testutil.NoError(t, m.UpdateCurrent())
+	if _, err := m.ManageCurrent("bash", UpdateIntegration); !errors.Is(err, errIntegrationChanged) {
+		t.Fatalf("stale update: %v", err)
+	}
 	if _, err := os.Stat(m.IntegrationPath("bash")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("update unexpectedly installed a hook: %v", err)
 	}
@@ -214,7 +231,7 @@ func TestRepairMissingBashReferencePreservesUserFiles(t *testing.T) {
 	if startupValue(t, profile) != originalProfile || startupValue(t, m.IntegrationPath("bash")) != originalScript {
 		t.Fatal("repair changed an intact file")
 	}
-	testutil.NoError(t, m.removeInstallation())
+	testutil.NoError(t, removeTestInstallation(m, "bash"))
 	if got := startupValue(t, rc); got != userRC {
 		t.Fatalf("uninstall did not restore user's exact contents: %q", got)
 	}
@@ -482,7 +499,7 @@ func TestUninstallPreservesUserEditsAndLiveState(t *testing.T) {
 			writeStartup(t, paths[0], startupValue(t, paths[0])+"# added after install\n")
 			live := filepath.Join(m.StateDir, "sessions", "other-terminal", "request")
 			writeStartup(t, live, "1 99 1 127.0.0.1 7890 0\n")
-			testutil.NoError(t, m.removeInstallation())
+			testutil.NoError(t, removeTestInstallation(m, shell))
 			if got := startupValue(t, paths[0]); got != original+"# added after install\n" {
 				// Removing precisely the appended block retains all user bytes.
 				t.Fatalf("uninstall changed user bytes: %q", got)
@@ -498,7 +515,7 @@ func TestUninstallPreservesUserEditsAndLiveState(t *testing.T) {
 					t.Fatal("installer-created empty login file retained")
 				}
 			}
-			if err := m.removeInstallation(); err != nil {
+			if err := removeTestInstallation(m, shell); err != nil {
 				t.Fatal("repeated uninstall:", err)
 			}
 		})
@@ -511,7 +528,7 @@ func TestUninstallRejectsModifiedOwnedReference(t *testing.T) {
 	rc := filepath.Join(m.HomeDir, ".bashrc")
 	edited := strings.Replace(startupValue(t, rc), "# >>> lazyclash", "# user changed lazyclash", 1)
 	writeStartup(t, rc, edited)
-	if err := m.removeInstallation(); err == nil {
+	if err := removeTestInstallation(m, "bash"); err == nil {
 		t.Fatal("modified reference silently deleted")
 	}
 	if got := startupValue(t, rc); got != edited {
@@ -533,7 +550,7 @@ func TestUninstallRecoveryCompletesInterruptedOwnedEdits(t *testing.T) {
 	testutil.NoError(t, store.Replace(m.installJournalPath("bash"), raw, nil, 0600))
 	first := journal.Changes[0]
 	testutil.NoError(t, store.Replace(first.Path, first.After, first.Before, os.FileMode(first.Mode)))
-	testutil.NoError(t, m.removeInstallation())
+	testutil.NoError(t, removeTestInstallation(m, "bash"))
 	if got := startupValue(t, rc); got != original {
 		t.Fatalf("recovered uninstall lost configuration: %q", got)
 	}
@@ -584,7 +601,7 @@ func TestUninstallWaitsForForeignPendingSourceThenRetries(t *testing.T) {
 	testutil.NoError(t, m.Set(true, Endpoint{Namespace: "test-instance", Host: "127.0.0.1", Port: 7890}))
 	rc := filepath.Join(m.HomeDir, ".bashrc")
 	before := startupValue(t, rc)
-	if err := m.removeInstallation(); !errors.Is(err, ErrUninstallPending) {
+	if err := removeTestInstallation(m, "bash"); !errors.Is(err, ErrUninstallPending) {
 		t.Fatalf("cleanup broke pending terminal or hid deferred reason: %v", err)
 	}
 	if got := startupValue(t, rc); got != before {
@@ -600,7 +617,7 @@ func TestUninstallWaitsForForeignPendingSourceThenRetries(t *testing.T) {
 	ackState(t, m, attachment.SessionID, request, false)
 	// The hook can succeed on a later prompt after a transient credential
 	// error. That prompt writes its receipt without another _finalize call.
-	if err := m.removeInstallation(); err != nil {
+	if err := removeTestInstallation(m, "bash"); err != nil {
 		t.Fatal("retry after foreign activation failed:", err)
 	}
 	requestAfter, err := m.readRequest(attachment.SessionID)
@@ -700,7 +717,7 @@ func TestMissingClientPathOffersHookRepair(t *testing.T) {
 	if state, err := m.installationState("bash"); err != nil || state != "outdated" {
 		t.Fatalf("missing path: %s %v", state, err)
 	}
-	testutil.NoError(t, m.install("bash", true))
+	testutil.NoError(t, m.install("bash", UpdateIntegration))
 	if state, err := m.installationState("bash"); err != nil || state != "installed" {
 		t.Fatalf("repair: %s %v", state, err)
 	}

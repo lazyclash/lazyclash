@@ -17,6 +17,9 @@ import (
 )
 
 func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
+	if m.profileDialogs.fields.opening {
+		return base, nil
+	}
 	columns := m.profileFieldLayout(m.width - 2*widget.DialogPadding)
 	columns.Width = min(columns.Width, profiles.InputMaxWidth)
 	inner := columns.Offset + columns.Width
@@ -151,23 +154,24 @@ func (m *Model) profileFormField(field int, columns widget.FieldLayout, height i
 }
 
 func (m *Model) profileFormBody(columns widget.FieldLayout, height int) (layout.Block, bool) {
+	fields := &m.profileDialogs.fields
 	var rows []layout.Block
 	switchRow := -1
 	for _, field := range m.profileFieldOrder() {
-		if m.profileDialogs.fields.input(field) == nil && field != profileCreateProxyUpdates {
+		if fields.input(field) == nil && field != profileCreateProxyUpdates {
 			break // The remaining controls live in the fixed footer.
 		}
 		if field == profileCreateProxyUpdates {
 			switchRow = len(rows)
 		}
 		row := m.profileFormField(field, columns, height)
-		if field == profileCreateSource && m.profileDialogs.fields.field == field {
+		if field == profileCreateSource && fields.field == field {
 			matches := m.paths.View(columns.Width, min(4, height-len(row.Lines)), m.locale)
 			row.Lines = append(row.Lines, columns.Below(matches)...)
 		}
 		rows = append(rows, row)
 	}
-	fields := &m.profileDialogs.fields
+	metadataRow := len(rows)
 	if fields.settings != nil && strings.TrimSpace(fields.source.Value()) == fields.settings.Address {
 		meta := m.profileSettingsMetadata(fields.settings.ExpiresAt, columns.Width+columns.Offset)
 		for lines := range slices.Chunk(meta.Lines, height) {
@@ -176,51 +180,45 @@ func (m *Model) profileFormBody(columns widget.FieldLayout, height int) (layout.
 	}
 
 	// Keep each editor with its label and any path candidates while scrolling.
-	active, total := len(rows)-1, 0
+	active, spare := len(rows)-1, height
 	for i, row := range rows {
-		total += len(row.Lines)
+		spare -= len(row.Lines)
 		for _, hit := range row.Targets {
 			if hit.ID == m.focus {
 				active = i
 			}
 		}
 	}
-	allGaps := total+len(rows)-1 <= height
-	gapBefore := func(i int) int {
-		if i > 0 && (allGaps || (i == switchRow && total < height)) {
-			return 1
-		}
-		return 0
-	}
-	if m.profileDialogs.fields.manualScroll {
+	if fields.manualScroll {
 		active = len(rows) - 1
 	}
 	// Labels, feedback and completions give fields different heights. Page Up
 	// must fit the preceding fields, independently of the current page size.
 	pageStart := func(last int) int {
 		first, used := last, len(rows[last].Lines)
-		for first > 0 && used+gapBefore(first)+len(rows[first-1].Lines) <= height {
-			used += gapBefore(first) + len(rows[first-1].Lines)
+		for first > 0 && used+len(rows[first-1].Lines) <= height {
+			used += len(rows[first-1].Lines)
 			first--
 		}
 		return first
 	}
 	first := pageStart(active)
-	if m.profileDialogs.fields.manualScroll {
+	if fields.manualScroll {
 		// Stop at the first row of the last page, even after a resize.
-		first = min(m.profileDialogs.fields.firstRow, first)
+		first = min(fields.firstRow, first)
 	}
 	var body layout.Block
 	visible := 0
-	for i, row := range rows[first:] {
-		if visible > 0 {
-			gap := gapBefore(first + i)
-			if len(body.Lines)+gap+len(row.Lines) > height {
-				break
-			}
-			if gap > 0 {
-				body.Blank()
-			}
+	for i := first; i < len(rows); i++ {
+		row := rows[i]
+		if visible > 0 && len(body.Lines)+len(row.Lines) > height {
+			break
+		}
+		// Adjacent frames supply their own spacing. Separate the switch and
+		// expiry only when the entire form fits, so gaps never affect paging.
+		if spare > 0 && (i == switchRow || i == metadataRow) {
+			body.Blank()
+			spare--
 		}
 		body.Append(row)
 		visible++
@@ -229,7 +227,7 @@ func (m *Model) profileFormBody(columns widget.FieldLayout, height int) (layout.
 	if first > 0 {
 		fields.rowsAbove = first - pageStart(first-1)
 	}
-	if visible == len(rows) && switchRow == len(rows)-1 && len(body.Lines) < height {
+	if spare > 0 && switchRow == len(rows)-1 {
 		body.Blank()
 	}
 	return body, visible < len(rows)

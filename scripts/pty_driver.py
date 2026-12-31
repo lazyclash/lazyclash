@@ -61,6 +61,7 @@ class Screen:
         self.saved = (0, 0)
         self.insert_mode = False
         self.synchronized = False
+        self.report_sync = None
         self.state, self.sequence = "text", ""
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
 
@@ -211,6 +212,9 @@ class Screen:
         if sequence.startswith(("?", ">", "<", "=")):
             if sequence == "?2026":
                 self.synchronized = final == "h"
+            elif sequence == "?2026$" and final == "p" and self.report_sync:
+                # Report the state at the query, even inside a single large repaint.
+                self.report_sync(b"\x1b[?2026;1$y" if self.synchronized else b"\x1b[?2026;2$y")
             if final == "h" and sequence in ("?1049", "?1047"):
                 self.cells = [[" "] * self.columns for _ in range(self.rows)]
                 self.x = self.y = 0
@@ -349,7 +353,7 @@ class Terminal:
 
     @classmethod
     def fixture(cls, binary, test_name, *, environment, language, profile,
-                screen_type=Screen, columns=160, rows=45):
+                screen_type=Screen, columns=160, rows=45, report_sync=False):
         """Start a Go fixture with matching PTY/screen geometry and isolated color settings."""
         env = dict.fromkeys(('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE',
                              'TERM_PROGRAM', 'TMUX', 'TMUX_PANE', 'LAZYCLASH_SWITCH_STYLE', 'LAZYCLASH_ICONS', 'STY', 'ZELLIJ'))
@@ -362,7 +366,10 @@ class Terminal:
             env['NO_COLOR'] = '1'
         env.update(environment)
         command = [str(binary.resolve()), "-test.run=^" + test_name + "$", "-test.count=1"]
-        return cls(command, columns=columns, rows=rows, screen_type=screen_type, environment=env)
+        terminal = cls(command, columns=columns, rows=rows, screen_type=screen_type, environment=env)
+        if report_sync:
+            terminal.screen.report_sync = terminal.send
+        return terminal
 
     def read(self, timeout=0.1):
         if self.closed or not select.select([self.fd], [], [], timeout)[0]:
@@ -535,8 +542,8 @@ class Terminal:
             if "Edit External Control (API)" in text:
                 return False
             if refreshed:
-                return self.screen.setting_control("HTTP(S) Listener", "⚙")
-            return "Enter Edit HTTP(S) Listener" in text
+                return self.screen.setting_control("External Control", "❯")
+            return "Enter Edit External Control" in text
 
         wait_runtime_saved(self, ready, "Controller settings did not return to the listener row", restart=restart)
 

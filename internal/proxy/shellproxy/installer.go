@@ -33,7 +33,6 @@ const installReceiptVersion = 1
 // A journal holds both versions of each startup file, base64-encoded.
 const maxInstallMetadata = 48 << 20
 
-var ErrUninstallPending = errors.New("uninstall pending: another live terminal still needs its first source; initialization files have been preserved")
 var ErrInstallPending = errors.New("Shell Integration has an unfinished transaction; retry installation or uninstall")
 
 type installReference struct {
@@ -44,6 +43,7 @@ type installReference struct {
 
 type installReceipt struct {
 	Version    int                `json:"version"`
+	ID         string             `json:"id,omitempty"`
 	Shell      string             `json:"shell"`
 	Script     string             `json:"script"`
 	ScriptHash string             `json:"script_hash"`
@@ -176,20 +176,10 @@ func (m *Manager) InstallCurrent() error {
 
 // Install prepares the hook for the next interactive shell.
 func (m *Manager) Install(shell string) error {
-	return m.install(shell, false)
+	return m.install(shell, "")
 }
 
-// UpdateCurrent refreshes an outdated, receipt-owned hook. A concurrent
-// uninstall must not turn the update into a fresh installation.
-func (m *Manager) UpdateCurrent() error {
-	owner, err := m.currentOwner()
-	if err != nil {
-		return err
-	}
-	return m.install(owner.Shell, true)
-}
-
-func (m *Manager) install(shell string, outdatedOnly bool) error {
+func (m *Manager) install(shell string, action IntegrationAction) error {
 	if !installerShell(shell) {
 		return fmt.Errorf("unsupported shell %q", shell)
 	}
@@ -201,13 +191,31 @@ func (m *Manager) install(shell string, outdatedOnly bool) error {
 		return err
 	}
 	defer unlock()
+	// A stale repair or update must never recreate a removed integration.
+	// A repair may also finish an interrupted installation in recoverInstall.
+	interrupted := false
+	if action != "" {
+		state, err := m.installationState(shell)
+		if errors.Is(err, ErrInstallPending) {
+			interrupted = true
+			state = "incomplete"
+		} else if err != nil {
+			return err
+		}
+		if !(Status{Shell: shell, Integration: state}).CanManage(action) {
+			return errIntegrationChanged
+		}
+	}
 	if err := m.recoverInstall(shell); err != nil {
 		return err
 	}
-	if outdatedOnly {
+	if interrupted {
 		state, err := m.installationState(shell)
-		if err != nil || state != "outdated" {
+		if err != nil || state == "installed" {
 			return err
+		}
+		if state == "uninstalled" {
+			return errIntegrationChanged
 		}
 	}
 	executable, err := integrationExecutable()
@@ -550,6 +558,15 @@ func (j installJournal) preflight() (receipt []byte, err error) {
 }
 
 func (m *Manager) commitInstall(journal installJournal) error {
+	// A waiting detach belongs to this installation. Even a reinstall of
+	// the same script at the same path must supersede that older request.
+	if !journal.Uninstall {
+		id, err := randomID()
+		if err != nil {
+			return err
+		}
+		journal.Receipt.ID = id
+	}
 	receipt, err := journal.preflight()
 	if err != nil {
 		return err
@@ -691,58 +708,49 @@ func ensureStartupParent(path string) error {
 	return nil
 }
 
-// removeInstallation removes installation files only. The caller must first wait
-// for its shell's restoration ACK; live sessions in other terminals retain their
-// state and in-memory hooks. Never restore a backup over the user's current rc.
-func (m *Manager) removeInstallation() error {
-	if _, err := os.Lstat(m.ConfigDir); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+// Both the initial request and the background worker take the installer
+// lock before the session lock. Recheck other users of this hook and the
+// receipt before detaching, then again before changing any startup file.
+func (m *Manager) lockUninstall() (func(), error) {
 	if err := m.prepareInstallDirs(); err != nil {
-		return err
+		return nil, err
 	}
 	unlock, err := m.lockInstaller()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer unlock()
 	unlockState, err := m.stateLock()
 	if err != nil {
-		return err
+		unlock()
+		return nil, err
 	}
-	defer unlockState()
+	return func() { unlockState(); unlock() }, nil
+}
+
+func (m *Manager) removalPlan(owner Identity) (installJournal, error) {
 	// A later prompt may have acknowledged a first source after _finalize.
-	m.gcLocked()
-	if err := m.preservePendingActivation(); err != nil {
-		return err
+	m.sweepSessions(owner.Shell, true)
+	if err := m.preservePendingActivation(owner); err != nil {
+		return installJournal{}, err
 	}
-	for _, shell := range []string{"bash", "zsh", "fish"} {
-		if err := m.recoverInstall(shell); err != nil {
-			return err
-		}
-		receipt, _, err := m.readInstallReceipt(shell)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		journal, err := m.planUninstall(receipt)
-		if err != nil {
-			return err
-		}
-		if err := m.commitInstall(journal); err != nil {
-			return err
-		}
+	if err := m.recoverInstall(owner.Shell); err != nil {
+		return installJournal{}, err
 	}
-	return nil
+	receipt, _, err := m.readInstallReceipt(owner.Shell)
+	if errors.Is(err, os.ErrNotExist) {
+		return installJournal{}, nil
+	}
+	if err != nil {
+		return installJournal{}, err
+	}
+	return m.planUninstall(receipt)
 }
 
 func pendingNeedsIntegration(pending pendingRecord, now time.Time, alive bool) bool {
 	return pending.Enabled && alive && !pending.UpdatedAt.IsZero() && !pending.UpdatedAt.After(now.Add(time.Minute)) && now.Sub(pending.UpdatedAt) <= pendingTTL
 }
 
-func (m *Manager) preservePendingActivation() error {
+func (m *Manager) preservePendingActivation(owner Identity) error {
 	entries, err := os.ReadDir(filepath.Join(m.StateDir, "pending"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -755,9 +763,16 @@ func (m *Manager) preservePendingActivation() error {
 		if entry.IsDir() {
 			continue
 		}
+		path := filepath.Join(m.StateDir, "pending", entry.Name())
 		var pending pendingRecord
-		if err := readJSON(filepath.Join(m.StateDir, "pending", entry.Name()), &pending); err != nil {
+		if err := readJSON(path, &pending); err != nil {
 			return fmt.Errorf("cannot verify another terminal's pending activation; preserving initialization files: %w", err)
+		}
+		if path != m.pendingPath(pending.Owner) || !validRevision(pending.Revision) {
+			return fmt.Errorf("cannot verify the owner of a pending activation")
+		}
+		if pending.Owner == owner || pending.Owner.Shell != owner.Shell || pending.Temporary {
+			continue
 		}
 		if pendingNeedsIntegration(pending, now, m.ownerState(pending.Owner) != ownerGone) {
 			return ErrUninstallPending
@@ -776,10 +791,16 @@ func (m *Manager) planUninstall(receipt installReceipt) (installJournal, error) 
 		if !exists {
 			continue
 		}
-		if bytes.Count(before, []byte(ref.Block)) != 1 {
-			return journal, fmt.Errorf("owned Shell Integration reference was modified: %s; preserving file", ref.Path)
+		// A completely missing reference needs no edit. Never guess at a
+		// partial block or remove the script under a duplicate reference.
+		left, right, found := bytes.Cut(before, []byte(ref.Block))
+		if hasIntegrationReference(left, receipt.Script) || hasIntegrationReference(right, receipt.Script) {
+			return journal, referenceConflict(ref.Path)
 		}
-		after := bytes.Replace(before, []byte(ref.Block), nil, 1)
+		if !found {
+			continue
+		}
+		after := append(bytes.Clone(left), right...)
 		journal.Changes = append(journal.Changes, installChange{Path: ref.Path, Before: before, After: after, Exists: true, Remove: ref.Created && len(after) == 0, Mode: uint32(mode.Perm())})
 	}
 	script, err := readInstallMetadata(receipt.Script)

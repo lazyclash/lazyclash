@@ -11,19 +11,19 @@ import (
 )
 
 // CoreSettingsEdit holds one change against the generation the user saw.
-// Exactly one of IPv6 ("on" or "off"), KeepAlive and DNS may be set.
+// Exactly one of IPv6 ("on" or "off"), Geo and DNS may be set.
 type CoreSettingsEdit struct {
 	Generation string
 	IPv6       string
-	KeepAlive  *mihomo.KeepAliveSettings
-	DNS        *mihomo.DNSOverride
+	Geo        *mihomo.GeoSchedule
+	DNS        *mihomo.DNSOverride // Full preset, including when it is not applied.
 }
 
 func (e CoreSettingsEdit) singleSetting() bool {
 	if e.IPv6 != "" {
-		return e.KeepAlive == nil && e.DNS == nil
+		return e.Geo == nil && e.DNS == nil
 	}
-	return (e.KeepAlive == nil) != (e.DNS == nil)
+	return (e.Geo == nil) != (e.DNS == nil)
 }
 
 // CoreRestartConfirmation binds a restart to the reviewed edit, installed
@@ -53,6 +53,7 @@ func (a *App) saveCoreSettingsLocked(ctx context.Context, m manifest, base deplo
 	if base.target != edit.Generation || !edit.singleSetting() {
 		return nil, staleCoreEdit()
 	}
+	previous := m.CoreSettings
 	cfg, err := a.coreEditConfig(ctx, base.raw, &m, edit)
 	if err != nil {
 		return nil, err
@@ -68,38 +69,54 @@ func (a *App) saveCoreSettingsLocked(ctx context.Context, m manifest, base deplo
 		return nil, err
 	}
 	defer candidate.Close()
-	var required *CoreRestartConfirmation
+	review := restartReview{confirmation: confirmation}
 	change := generationUpdate{apply: controller.Client.Reload}
 	change.authorize = func(status service.Status, restart bool) (bool, error) {
-		if !restart {
-			if confirmation != nil {
-				return false, staleCoreEdit()
-			}
-			return true, nil
-		}
-		generation, err := a.generationGuard(base.target)
-		if err != nil {
-			return false, err
-		}
-		identity, err := json.Marshal([]any{
-			a.Home, a.Name, generation, status.State, profileProcess(status),
-			edit, digest(cfg), candidate.Before, candidate.After, candidate.Sources,
-		})
-		if err != nil {
-			return false, err
-		}
-		guard := digest(identity)
-		if confirmation == nil {
-			required = &CoreRestartConfirmation{guard}
-			return false, nil
-		}
-		if confirmation.guard != guard {
-			return false, staleCoreEdit()
-		}
-		return true, nil
+		return review.authorize(a, base.target, status, restart, edit, cfg, candidate)
 	}
-	err = a.publishProfileRefreshUpdate(ctx, base.target, m, cfg, candidate, change)
-	return required, err
+	err = a.publishCoreSettings(ctx, base.target, m, previous, cfg, candidate, change)
+	return review.required, err
+}
+
+// Both visual settings and YAML edits bind confirmation to the exact change
+// and the running core observed during preflight.
+type restartReview struct {
+	confirmation, required *CoreRestartConfirmation
+}
+
+// A previous restart approval cannot be reused if the impact changed.
+func (r *restartReview) withoutRestart() error {
+	if r != nil && r.confirmation != nil {
+		return staleCoreEdit()
+	}
+	return nil
+}
+
+func (r *restartReview) authorize(a *App, target string, status service.Status, restart bool, edit any, cfg []byte, candidate *geoCandidate) (bool, error) {
+	if !restart {
+		err := r.withoutRestart()
+		return err == nil, err
+	}
+	generation, err := a.generationGuard(target)
+	if err != nil {
+		return false, err
+	}
+	identity, err := json.Marshal([]any{
+		a.Home, a.Name, generation, status.State, profileProcess(status),
+		edit, digest(cfg), candidate.Before, candidate.After, candidate.Sources,
+	})
+	if err != nil {
+		return false, err
+	}
+	guard := digest(identity)
+	if r.confirmation == nil {
+		r.required = &CoreRestartConfirmation{guard}
+		return false, nil
+	}
+	if r.confirmation.guard != guard {
+		return false, staleCoreEdit()
+	}
+	return true, nil
 }
 
 func (a *App) coreEditConfig(ctx context.Context, raw []byte, m *manifest, edit CoreSettingsEdit) ([]byte, error) {
@@ -120,23 +137,23 @@ func (a *App) coreEditConfig(ctx context.Context, raw []byte, m *manifest, edit 
 		return a.tunConfig(ctx, m, cfg)
 	}
 
-	if edit.KeepAlive != nil {
-		next, err := m.CoreSettings.WithKeepAlive(*edit.KeepAlive)
+	if edit.Geo != nil {
+		next, err := m.CoreSettings.WithGeoSchedule(*edit.Geo)
 		if err != nil || next == m.CoreSettings {
 			return nil, err
 		}
 		m.CoreSettings = next
 		return mihomo.WithGeneralSettings(raw, next)
 	}
-	next := *edit.DNS
-	if !next.Enabled {
-		// Read-only fields retain their last saved values.
-		next = m.DNSOverride
-		next.Enabled = false
-	}
-	next, err := next.Normalize()
+	next, err := edit.DNS.Normalize()
 	if err != nil || next == m.DNSOverride {
 		return nil, err
+	}
+	if !next.Enabled && !m.DNSOverride.Enabled {
+		// Editing an inactive preset changes only the manifest. Keep the
+		// deployed bytes, including any temporary TUN adjustments, intact.
+		m.DNSOverride = next
+		return raw, nil
 	}
 	// Rebuild from the applied inputs, never the current library or the
 	// effective YAML. Clearing an option must recover the exact prior layer.

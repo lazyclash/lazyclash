@@ -104,7 +104,6 @@ type Model struct {
 	tunConfirm       tunConfirmation
 	settings         settings.Model
 	geo              *geoManager
-	numberSave       *pendingNumberSave
 	clientSetting    clientPreferenceDraft
 	clientUpdate     clientUpdateState
 	profilesUI       profiles.Model
@@ -221,6 +220,8 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 }
 
 type ExitResult struct {
+	// A loaded shell must return to its prompt before cleanup can finish.
+	RemovalSession string
 	// An unsupported caller can use a session-only Bash hook.
 	TemporaryBash bool
 	// A nonzero revision requests a subshell after terminal restoration.

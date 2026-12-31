@@ -1,7 +1,6 @@
 package mihomo
 
 import (
-	"maps"
 	"net/netip"
 	"reflect"
 
@@ -55,7 +54,7 @@ func tunNeedsDNS(t map[string]any) bool {
 	}
 }
 
-// applyTUN runs last. A subscription can describe a native listener but it
+// applyTUN runs last. YAML can provide advanced listener options but it
 // cannot switch it on, attach an inherited descriptor or create another TUN.
 func (opts BuildOptions) applyTUN(cfg configDocument, restore *TUNRestore) error {
 	t := stringMapping(cfg["tun"])
@@ -68,20 +67,13 @@ func (opts BuildOptions) applyTUN(cfg configDocument, restore *TUNRestore) error
 	if err := opts.TUNSettings.Validate(); err != nil {
 		return err
 	}
-	maps.Copy(t, opts.TUNSettings.Fields())
-	t["enable"] = opts.TUN
+	opts.TUNSettings.apply(t, opts.TUN)
 	cfg["tun"] = t
 	if fd := t["file-descriptor"]; fd != nil && fd != 0 {
 		return diag.New("diagnostic.tun.descriptor", "A managed TUN must open its own interface. Remove tun.file-descriptor.")
 	}
 	if !opts.TUN {
 		return nil
-	}
-	if t["auto-route"] == false && t["auto-redirect"] == true {
-		return diag.New("diagnostic.tun.redirect", "Automatic redirection requires automatic routing.")
-	}
-	if name, ok := t["device"].(string); ok && name != "" && !ValidDevice(name) {
-		return diag.New("diagnostic.tun.device", "Enter a Linux interface name of at most 15 bytes without whitespace, slash or colon.")
 	}
 	ipv4Only := opts.TUNIPv4Only || cfg[ipv6Key] == false
 	if restore != nil && ipv4Only && t["inet6-address"] == nil {

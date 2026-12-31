@@ -29,7 +29,7 @@
   "access.copyHTTPSControl": "Copy HTTPS API address",
   "access.copyAddress": "Copy",
   "access.copyProxyTitle": "Choose account",
-  "access.copyTemplateRequested": "Copy requested; replace the LAN IP",
+  "access.copyTemplateRequested": "Copy requested · Set LAN IP",
   "access.proxyTitle": "Edit Proxy Ports",
   "access.controlTitle": "Edit External Control (API)",
   "access.proxyHint": "Ports 1–65535. Turning a port off keeps its number.",
@@ -95,13 +95,14 @@
   "settings.accessRules": "Source IP Restrictions",
   "settings.accessRules.tooltip": "Restricts proxy access by client IP address. Deny rules take precedence.\nlan-allowed-ips  lan-disallowed-ips",
   "access.allowLAN.tooltip": "When Allow LAN is off, new connections use 127.0.0.1 only. Existing LAN TCP connections may continue. Turn it on to use the saved binding address.\nallow-lan",
-  "access.lanTitle": "Allow LAN",
+  "access.lanTitle": "LAN and Access Control",
   "access.rulesTitle": "Edit Source IP Restrictions",
   "access.rulesDefault": "Default",
   "access.rulesCounts": "%d allowed · %d denied",
   "access.rulesDenyAll": "All sources denied",
   "access.denyAll": "Deny all",
   "access.bindHint": "Choose a core host address or enter an IPv4 or IPv6 address.",
+  "access.bindInputHint": "Enter an IPv4 or IPv6 address.",
   "access.bindManualHint": "Core host addresses are unavailable. Enter an IPv4 or IPv6 address.",
   "access.allInterfaces": "All interfaces (*)",
   "access.lanListenAddress": "Listen address",
@@ -121,5 +122,6 @@
   "access.rulesApplyHint": "The running core will check new proxy connections against these rules.",
   "access.bindReadOnly": "Turn on Allow LAN to edit the binding address. When off, regular proxies use 127.0.0.1.",
   "access.rulesReset": "Reset to defaults",
-  "access.listTooLong": "This list exceeds the editor’s capacity. Edit it in the configuration file."
+  "access.listTooLong": "This list exceeds the editor’s capacity. Edit it in the configuration file.",
+  "access.savedAddress": "Saved Proxy Address"
 }

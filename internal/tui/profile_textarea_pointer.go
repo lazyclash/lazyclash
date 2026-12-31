@@ -9,6 +9,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
 
 func (m *Model) inputTextarea(id string) *textarea.Model {
@@ -18,6 +19,9 @@ func (m *Model) inputTextarea(id string) *textarea.Model {
 	if m.network.Open {
 		if m.network.Step != "edit" || m.network.Access.BindMenu.Open {
 			return nil
+		}
+		if editor := m.profileYAMLEditor(id); editor != nil {
+			return editor.Model
 		}
 		return m.network.Textarea(id)
 	}
@@ -35,6 +39,11 @@ func (m *Model) inputTextarea(id string) *textarea.Model {
 
 func (m *Model) profileYAMLEditor(id string) *document.Editor {
 	switch id {
+	case network.DNSYAMLID:
+		if p := &m.network; p.Open && p.Step == "edit" && p.Core != nil {
+			editor, _ := p.Core.YAML.(*document.Editor)
+			return editor
+		}
 	case profileEditorText:
 		if editor := m.profileDialogs.editor.inline; editor != nil && editor.area != nil {
 			return editor.area
@@ -51,6 +60,9 @@ func (m *Model) profileYAMLEditor(id string) *document.Editor {
 }
 
 func (m *Model) textareaOrigin(hit layout.Region) image.Point {
+	if hit.ID == network.DNSYAMLID || hit.ID == profileEditorText {
+		return image.Pt(hit.X+document.TextareaInset, hit.Y)
+	}
 	if m.network.Open {
 		return hit.InputOrigin()
 	}
@@ -59,9 +71,6 @@ func (m *Model) textareaOrigin(hit layout.Region) image.Point {
 			return image.Pt(hit.X, hit.Y)
 		}
 		return image.Pt(hit.X+2, hit.Y+1)
-	}
-	if hit.ID == profileEditorText {
-		return image.Pt(hit.X+document.TextareaInset, hit.Y)
 	}
 	return m.profileDialogs.customization.Editor.AreaOrigin
 }

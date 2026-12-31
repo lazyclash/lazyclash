@@ -15,7 +15,65 @@ import (
 	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
-func TestTUNSettingsInheritOnlyUntouchedFieldsAcrossProfiles(t *testing.T) {
+func TestSnapshotCarriesSavedTUNSettingsForItsGeneration(t *testing.T) {
+	ctx := t.Context()
+	a, _ := installedApp(t)
+	before, err := a.Snapshot(ctx)
+	testutil.NoError(t, err)
+	if before.Generation == "" || before.TUNEditor == nil || *before.TUNEditor != (TUNEditor{Generation: before.Generation}) {
+		t.Fatal("the all-default form must be available before the first edit")
+	}
+	saved := mihomo.TUNSettings{
+		Device: "ExampleTun", MTU: 1450, Stack: "mixed", DNSMode: "native",
+		AutoRoute: new(true), AutoRedirect: new(true), AutoDetectInterface: new(false), StrictRoute: new(false),
+		DNSHijack: new([]string{}), RouteExcludeAddress: new([]string{"192.0.2.0/24"}),
+	}
+	testutil.NoError(t, a.SaveTUNSettings(ctx, before.TUNEditor.Generation, saved))
+	after, err := a.Snapshot(ctx)
+	testutil.NoError(t, err)
+	editor, err := a.GetTUNSettings(ctx)
+	testutil.NoError(t, err)
+	if after.Generation == before.Generation || editor.Generation != after.Generation ||
+		!reflect.DeepEqual(after.TUNEditor, &editor) || !reflect.DeepEqual(editor.Settings, saved) {
+		t.Fatal("snapshot and direct read disagree on the saved TUN form")
+	}
+	raw, err := json.Marshal(after)
+	testutil.NoError(t, err)
+	if bytes.Contains(raw, []byte("TUNEditor")) || bytes.Contains(raw, []byte(saved.Device)) {
+		t.Fatal("the TUN form leaked into status JSON")
+	}
+	var unpinned manifest
+	if unpinned.tunEditor(after.Generation) != nil {
+		t.Fatal("a missing build recipe must not produce an editable default form")
+	}
+}
+
+func TestSavingAndResettingExplicitTUNDefaultsChangesTheGeneration(t *testing.T) {
+	ctx := t.Context()
+	a, _ := installedApp(t)
+	testutil.NoError(t, editProfileOverrides(t, a, "", []byte("tun: {stack: system, strict-route: true, include-uid: [1001]}")))
+	editor, err := a.GetTUNSettings(ctx)
+	testutil.NoError(t, err)
+	explicit := mihomo.TUNSettings{Stack: "mips", StrictRoute: new(false), RouteExcludeAddress: new([]string{})}
+	for _, next := range []mihomo.TUNSettings{explicit, {}} {
+		testutil.NoError(t, a.SaveTUNSettings(ctx, editor.Generation, next))
+		after, err := a.GetTUNSettings(ctx)
+		testutil.NoError(t, err)
+		if after.Generation == editor.Generation || !reflect.DeepEqual(after.Settings, next) {
+			t.Fatalf("lost a change between an explicit choice and a core default: %+v", after.Settings)
+		}
+		want := map[string]any{"enable": false, "include-uid": []any{1001}}
+		if next.Stack != "" {
+			want["stack"], want["strict-route"], want["route-exclude-address"] = "mips", false, []any{}
+		}
+		if got := appliedConfigFields(t, a)["tun"]; !reflect.DeepEqual(got, want) {
+			t.Fatalf("unexpected deployed TUN fields: %#v", got)
+		}
+		editor = after
+	}
+}
+
+func TestTUNSettingsOwnDefaultsAndEditsAcrossProfiles(t *testing.T) {
 	ctx := t.Context()
 	a, service := installedApp(t)
 	s := attachTUN(t, a, service)
@@ -24,9 +82,8 @@ func TestTUNSettingsInheritOnlyUntouchedFieldsAcrossProfiles(t *testing.T) {
 	testutil.NoError(t, editProfileOverrides(t, a, "", global))
 	editor, err := a.GetTUNSettings(ctx)
 	testutil.NoError(t, err)
-	if len(editor.Settings.Fields()) != 0 || editor.Field("mtu") != (TUNField{"1470", mihomo.EditSourceGlobalOverlay}) ||
-		editor.Field("auto-route").Source != mihomo.EditSourceNative || !editor.AutoRoute() {
-		t.Fatalf("inherited defaults promoted to user settings: %+v", editor)
+	if editor.Settings != (mihomo.TUNSettings{}) {
+		t.Fatal("YAML values were imported as instance settings")
 	}
 	testutil.NoError(t, a.SaveTUNSettings(ctx, editor.Generation, editor.Settings))
 	m, base, err := a.loadCurrent()
@@ -34,8 +91,8 @@ func TestTUNSettingsInheritOnlyUntouchedFieldsAcrossProfiles(t *testing.T) {
 	if base.target != editor.Generation || m.TUN {
 		t.Fatal("opening and saving an unchanged form altered policy")
 	}
-	pinned := mihomo.TUNSettings{MTU: 1500, StrictRoute: new(false), DNSHijack: &[]string{}}
-	testutil.NoError(t, a.SaveTUNSettings(ctx, editor.Generation, pinned))
+	settings := mihomo.TUNSettings{MTU: 1500, StrictRoute: new(false), DNSHijack: new([]string{})}
+	testutil.NoError(t, a.SaveTUNSettings(ctx, editor.Generation, settings))
 	if err := a.SaveTUNSettings(ctx, editor.Generation, mihomo.TUNSettings{}); err == nil {
 		t.Fatal("stale draft replaced newer settings")
 	}
@@ -45,9 +102,8 @@ func TestTUNSettingsInheritOnlyUntouchedFieldsAcrossProfiles(t *testing.T) {
 	testutil.NoError(t, editProfileOverrides(t, a, "native", scoped))
 	after, err := a.GetTUNSettings(ctx)
 	testutil.NoError(t, err)
-	if !reflect.DeepEqual(after.Settings, pinned) || after.Field("stack") != (TUNField{"mixed", mihomo.EditSourceOverlay}) ||
-		after.Field("mtu") != (TUNField{"1500", mihomo.EditSourceSettings}) || after.Inherited["mtu"].Text != "9000" {
-		t.Fatalf("wrong precedence: %+v", after)
+	if !reflect.DeepEqual(after.Settings, settings) {
+		t.Fatalf("editing overrides changed TUN settings: %+v", after)
 	}
 	document, err := a.GetProfileDocument(ctx, testProfileID(t, a, "native"), ProfileOverrides)
 	testutil.NoError(t, err)
@@ -63,25 +119,39 @@ func TestTUNSettingsInheritOnlyUntouchedFieldsAcrossProfiles(t *testing.T) {
 	}
 	cfg, err := mihomo.ReadTUNConfig(preview)
 	testutil.NoError(t, err)
-	if cfg.MTU != 1500 || cfg.StrictRoute || cfg.DNSHijack == nil || len(cfg.DNSHijack) != 0 || cfg.Table != 2323 || cfg.Device != "NativeA" {
+	if cfg.MTU != 1500 || cfg.StrictRoute || cfg.DNSHijack == nil || len(cfg.DNSHijack) != 0 || cfg.Table != 2323 || cfg.Device != "" || cfg.Stack != "mips" {
 		t.Fatalf("lost explicit false, empty sequence or advanced setting: %+v", cfg)
 	}
-	reset, err := after.Settings.With("mtu", nil)
-	testutil.NoError(t, err)
-	testutil.NoError(t, a.SaveTUNSettings(ctx, after.Generation, reset))
+	settings.MTU = 0
+	testutil.NoError(t, a.SaveTUNSettings(ctx, after.Generation, settings))
 	after, err = a.GetTUNSettings(ctx)
 	testutil.NoError(t, err)
-	if after.Field("mtu") != after.Inherited["mtu"] || after.Settings.StrictRoute == nil {
-		t.Fatal("single-field reset did not preserve other pins")
+	if !reflect.DeepEqual(after.Settings, settings) {
+		t.Fatal("clearing the MTU changed another field")
+	}
+	_, base, err = a.loadCurrent()
+	testutil.NoError(t, err)
+	cfg, err = mihomo.ReadTUNConfig(base.raw)
+	testutil.NoError(t, err)
+	if cfg.MTU != 0 || cfg.DNSHijack == nil || len(cfg.DNSHijack) != 0 {
+		t.Fatal("clearing the MTU restored an override or lost the empty DNS list")
 	}
 	testutil.NoError(t, a.SaveTUNSettings(ctx, after.Generation, mihomo.TUNSettings{}))
 	m, base, err = a.loadCurrent()
 	testutil.NoError(t, err)
 	cfg, err = mihomo.ReadTUNConfig(base.raw)
 	testutil.NoError(t, err)
-	if !m.TUN || cfg.MTU != 9000 || !cfg.StrictRoute || len(cfg.DNSHijack) != 1 || len(m.TUNSettings.Fields()) != 0 {
-		t.Fatal("reset did not return control to the YAML layers")
+	if !m.TUN || cfg.MTU != 0 || cfg.Stack != "mips" || cfg.StrictRoute || cfg.Table != 2323 ||
+		!reflect.DeepEqual(cfg.DNSHijack, []string{"0.0.0.0:53"}) || m.TUNSettings != (mihomo.TUNSettings{}) {
+		t.Fatal("reset lost instance defaults, switch or advanced YAML")
 	}
+}
+
+func saveTestTUNSettings(t *testing.T, a *App, settings mihomo.TUNSettings) {
+	t.Helper()
+	editor, err := a.GetTUNSettings(t.Context())
+	testutil.NoError(t, err)
+	testutil.NoError(t, a.SaveTUNSettings(t.Context(), editor.Generation, settings))
 }
 
 func TestTUNResolveFamilyNeverDeletesAnAuthoredList(t *testing.T) {

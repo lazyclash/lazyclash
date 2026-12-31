@@ -14,6 +14,14 @@ import pty_driver
 
 
 class TerminalInputTests(unittest.TestCase):
+    def test_sync_reports_follow_the_paint_state_at_each_query(self):
+        screen = pty_driver.StyledScreen(80, 24)
+        replies = []
+        screen.report_sync = replies.append
+        screen.feed(b"\x1b[?2026$p\x1b[?2026h\x1b[?20")
+        screen.feed(b"26$p\x1b[?2026l\x1b[?2026$p")
+        self.assertEqual(replies, [b"\x1b[?2026;2$y", b"\x1b[?2026;1$y", b"\x1b[?2026;2$y"])
+
     def test_send_retries_short_writes_without_repeating_the_prefix(self):
         terminal = SimpleNamespace(fd=42)
         with patch("pty_driver.os.write", side_effect=[3, BlockingIOError(), 2]) as write, \
@@ -166,6 +174,9 @@ class ControlChecks(unittest.TestCase):
         titles = {"a": (4, 1, 1), "b": (13, 1, 1)}
         cells = [list(line) for line in (" " + "▁" * 16 + " ", "\ue0b6\ue0b6  A  \ue0b4     B   \ue0b4", " " + "▔" * 16 + " ")]
         styles = [[("rail", "panel", False, 0)] * 18 for _ in cells]
+        for row in (0, 2):
+            for x, color in enumerate(("faint", "medium", "strong"), 1):
+                styles[row][x] = styles[row][-1-x] = (color, "panel", False, 0)
         styles[1][1:-1] = [("ink", "rail", False, 0)] * 16
         styles[1][1] = styles[1][7] = ("blue", "rail", False, 0)
         styles[1][2:7] = [("ink", "blue", x == 4, 0) for x in range(2, 7)]
@@ -173,6 +184,10 @@ class ControlChecks(unittest.TestCase):
         self.assertEqual(pty_checks.segmented_faces(titles, screen=screen), {"a": (0, 1, 9), "b": (9, 1, 9)})
         terminal = SimpleNamespace(screen=screen)
         pty_checks.check_segmented_selection(terminal, titles, "a", "truecolor")
+        for row in (0, 2):
+            styles[row][1] = styles[row][-2] = styles[row][4]
+        with self.assertRaisesRegex(AssertionError, "abrupt track corner"):
+            pty_checks.check_segmented_selection(terminal, titles, "a", "truecolor")
         cells[2][8] = " "
         with self.assertRaisesRegex(AssertionError, "incomplete track rim"):
             pty_checks.check_segmented_selection(terminal, titles, "a", "truecolor")

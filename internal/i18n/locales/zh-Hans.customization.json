@@ -100,6 +100,7 @@
   "customization.managed_tun": "%s · %s → TUN 强制开启",
   "customization.managed_tun_switch": "%s · %s → 虚拟网卡开关",
   "customization.managed_tun_field": "%s · %s → 实例设置 (%s)",
+  "customization.managed_tun_exclude": "%s · %s → 使用实例设置中的排除自定义网段",
   "customization.managed_tun_automatic": "%s · %s → 自动检测",
   "customization.notices": "有 %d 条诊断消息，可打开配置诊断查看",
   "customization.dirty": "有未保存的更改",

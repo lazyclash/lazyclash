@@ -18,7 +18,7 @@ import (
 
 func (m *Model) saveTerminalDefault() tea.Cmd {
 	p := &m.network
-	if !p.Terminal.Changed() || !m.navigationOptions().networkView().HasAutomaticTerminal() {
+	if !p.Terminal.Changed() || !m.navigationOptions().networkView().CanEditTerminalDefault() {
 		return nil
 	}
 	ctx := m.newJob("terminal-default")
@@ -73,15 +73,17 @@ func (m *Model) terminalInitialFocus() string {
 	switch {
 	case networkview.IntegrationCommand(m.snapshot.TerminalProxy) != "":
 		return "terminal.copyActivation"
-	case m.canUpdateTerminalIntegration():
+	case m.canManageIntegration() && m.snapshot.TerminalProxy.CanManage(shellproxy.UpdateIntegration):
 		return "terminal.updateIntegration"
+	case m.canManageIntegration() && m.snapshot.TerminalProxy.CanManage(shellproxy.RepairIntegration):
+		return "terminal.repairIntegration"
 	case env.CanApply():
 		return "terminal.copyApply"
 	case env.Port > 0 && env.AuthRequired:
 		return "terminal.copyCredentialHTTP"
 	case env.Port > 0:
 		return "terminal.copyHTTP"
-	case m.navigationOptions().networkView().HasAutomaticTerminal():
+	case m.navigationOptions().networkView().CanEditTerminalDefault():
 		return "terminal.default"
 	case shellproxy.ManualShell(env.Shell):
 		return "terminal.copyClose"
@@ -93,12 +95,12 @@ func (m *Model) terminalInitialFocus() string {
 func (m *Model) terminalDocument(d *modal.Document) []modal.Action {
 	p := &m.network
 	if p.Step == "applying" {
-		d.Working(m.spinner.View(), m.tr("network.terminalConfig.saving"))
+		d.Working(m.spinner.View(), m.message)
 		return []modal.Action{{ID: "ports.cancel", Label: m.tr("ports.cancel")}}
 	}
 	view := m.navigationOptions().networkView()
 	env := m.terminalEnvironment()
-	automatic := view.HasAutomaticTerminal()
+	status := m.snapshot.TerminalProxy
 	d.Disabled = func(id string) bool { return id == "ports.save" && !p.Terminal.Changed() }
 	name := network.ShellName(env.Shell)
 	if name == "" {
@@ -118,25 +120,38 @@ func (m *Model) terminalDocument(d *modal.Document) []modal.Action {
 	if detail := view.TerminalDiagnostic(); detail != "" {
 		d.Line(layout.Clean(detail))
 	}
-	d.Blank()
-	if networkview.IntegrationCommand(m.snapshot.TerminalProxy) != "" {
+	if status.Integration != "" && !view.StateUnavailable {
+		m.networkEditor().TerminalIntegration(d, status, m.canManageIntegration())
+		switch {
+		case m.exitResult.RemovalSession != "":
+			d.Hint(m.tr("terminal.integration.onExit"))
+		case status.Integration == "removing":
+			d.Hint(m.tr("terminal.integration.retry"))
+		case p.Terminal.Changed() && status.Integration != "conflict":
+			d.Hint(m.tr("terminal.integration.saveFirst"))
+		case p.Terminal.IntegrationNotice != "":
+			d.Hint(m.tr(p.Terminal.IntegrationNotice))
+		}
+		d.PreferGap()
+	} else {
+		d.Blank()
+	}
+	if !view.StateUnavailable && networkview.IntegrationCommand(status) != "" {
 		d.Control("terminal.copyActivation", m.tr("terminal.activationCopy"), p.Focus, widget.ButtonModalSecondary)
-		if m.snapshot.TerminalProxy.State == "off" {
+		if status.State == "off" && !status.Pending && m.snapshot.TerminalDefault {
+			d.Hint(m.tr("terminal.integration.loadDefault"))
+		} else if status.State == "off" {
 			d.Hint(m.tr("terminal.loadOnly"))
 		} else {
 			d.Hint(m.tr("terminal.activation"))
 		}
 		d.Blank()
 	}
-	if m.canUpdateTerminalIntegration() {
-		d.Control("terminal.updateIntegration", m.tr("dashboard.network.updateIntegration"), p.Focus, widget.ButtonModalSecondary)
-		d.Blank()
-	}
 	m.networkEditor().TerminalCommands(d, env, m.menu.SelectOpen(network.TerminalFormatID))
-	if !automatic {
+	if !view.CanEditTerminalDefault() {
 		return []modal.Action{{ID: "ports.cancel", Label: m.tr("profiles.close")}}
 	}
-	d.Blank()
+	d.PreferGap()
 	m.networkEditor().ControlSwitch(d, "terminal.default", m.tr("network.terminalConfig.default"), p.Terminal.DefaultEnabled)
 	return []modal.Action{{ID: "ports.cancel", Label: m.tr("ports.cancel")}, {ID: "ports.save", Label: m.tr("profile_settings.save")}}
 }
@@ -156,6 +171,10 @@ func (m *Model) terminalState(view networkview.State) (state, help string) {
 		return m.tr(issue.Reason), help
 	case status.ShowExternal():
 		state = m.tr("terminal.state.external")
+	case status.State == "uninstalled" || status.State == "incomplete" || status.State == "outdated" && !status.Loaded:
+		state = m.tr("terminal.state.off")
+	case status.State == "outdated" && status.Applied:
+		state = m.tr("terminal.state.on")
 	case !view.HasAutomaticTerminal():
 		state = m.tr(view.ManualStatusKey())
 	case status.RevisionOnly:

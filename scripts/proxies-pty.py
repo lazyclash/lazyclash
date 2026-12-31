@@ -857,7 +857,7 @@ def fixture_terminal(preview, binary, report, language, profile, width=160, heig
     return preview.Terminal.fixture(
         binary, "TestProxiesPTYFixture", environment=environment, language=language,
         profile=profile, screen_type=preview.StyledScreen,
-        columns=width, rows=height)
+        columns=width, rows=height, report_sync=True)
 
 
 def exercise(preview, binary, output, language, profile, args):

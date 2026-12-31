@@ -10,6 +10,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/proxy"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
 )
 
@@ -51,6 +52,7 @@ type Backend interface {
 	GetProfileDocument(context.Context, string, app.ProfileDocumentKind) (app.ProfileDocument, error)
 	ReadRuntimeConfig(context.Context) ([]byte, error)
 	SaveProfileDocument(context.Context, app.ProfileDocument, []byte) error
+	SaveOverrideEdit(context.Context, app.OverrideEdit, *app.CoreRestartConfirmation) (*app.CoreRestartConfirmation, error)
 	WriteProfileDocument(context.Context, app.ProfileDocument, []byte) error
 	GetProfileSettings(context.Context, string) (app.ProfileSettings, error)
 	SaveProfileSettings(context.Context, app.ProfileSettings) error
@@ -78,6 +80,7 @@ type Backend interface {
 	PrepareRuntimeSettingsEdit(context.Context, app.RuntimeSettings, app.RuntimeSettings) (app.RuntimeSettingsPlan, error)
 	SaveRuntimeSettingsEdit(context.Context, app.RuntimeSettings, app.RuntimeSettings) (app.RuntimeSettingsPlan, *app.RuntimeSettingsResult, error)
 	SaveTerminalDefault(context.Context, bool, bool) error
+	ManageTerminalIntegration(context.Context, string, shellproxy.IntegrationAction) (app.TerminalIntegrationResult, error)
 	ApplyRuntimeSettings(context.Context, app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error)
 }
 

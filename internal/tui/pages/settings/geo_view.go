@@ -15,14 +15,17 @@ import (
 )
 
 type GeoView struct {
-	Locale                             i18n.Localizer
-	Files                              []app.GeoFile
-	Running, Busy, Auto, Failed        bool
-	Method, Interval, Message, Spinner string
-	Progress                           map[string]download.Progress
+	Locale                               i18n.Localizer
+	Files                                []app.GeoFile
+	Running, Busy, Auto, Failed, Reading bool
+	Method, Interval, Message, Spinner   string
+	Progress                             map[string]download.Progress
 }
 
 func (v GeoView) Summary() string {
+	if v.Reading {
+		return v.Locale.T("geo.reading")
+	}
 	if len(v.Files) == 0 {
 		return ""
 	}
@@ -106,6 +109,14 @@ func (v GeoView) Body(width, height int) layout.Block {
 	if wide && height >= 10 {
 		add(geoText(table(tr("geo.file"), tr("geo.source"), tr("geo.size"), tr("geo.status")), theme.Muted))
 	}
+	// The catalog is fixed. Render its rows immediately, without implying
+	// that an unchecked database is missing or has a particular source.
+	pending := v.Reading && len(v.Files) == 0
+	if pending {
+		for _, name := range app.DefaultGeoFiles() {
+			v.Files = append(v.Files, app.GeoFile{Filename: name})
+		}
+	}
 	for _, file := range v.Files {
 		if gap {
 			b.Blank()
@@ -119,6 +130,9 @@ func (v GeoView) Body(width, height int) layout.Block {
 			size = termtext.Bytes(file.Size)
 		}
 		state, color := v.status(file)
+		if pending {
+			source, state, color = "—", "—", theme.Muted
+		}
 		p := v.Progress[file.Filename]
 		if v.Busy && p.Detail != "" && p.Downloaded > 0 {
 			size = termtext.Bytes(p.Downloaded)

@@ -13,18 +13,10 @@ type coreBoolSetting struct {
 
 func coreBool(s mihomo.GeneralSettings, id string) coreBoolSetting {
 	switch id {
-	case "settings.geoAutoUpdate":
-		return coreBoolSetting{"geo-auto-update", s.GeoAutoUpdate}
-	case "settings.storeFakeIP":
-		return coreBoolSetting{"profile.store-fake-ip", s.StoreFakeIP}
 	case "settings.ipv6":
 		return coreBoolSetting{"ipv6", s.IPv6}
 	case "settings.unifiedDelay":
 		return coreBoolSetting{"unified-delay", s.UnifiedDelay}
-	case "settings.tcpConcurrent":
-		return coreBoolSetting{"tcp-concurrent", s.TCPConcurrent}
-	case "settings.etagSupport":
-		return coreBoolSetting{"etag-support", s.ETagSupport}
 	}
 	return coreBoolSetting{}
 }
@@ -45,10 +37,6 @@ func (o Options) Switch(id string) (widget.Switch, bool) {
 	s := o.Snapshot
 	network := networkview.State{Snapshot: s, Locale: o.Locale, PendingOperation: o.PendingOperation, Busy: o.Busy, StateUnavailable: o.StateUnavailable}
 	switch id {
-	case AllowLANToggleID:
-		return widget.Switch{On: s.RuntimeSettings.AllowLAN, Disabled: o.Busy || o.StateUnavailable || !s.Installed}, true
-	case ExternalControlToggleID:
-		return widget.Switch{On: s.RuntimeSettings.ExternalControlEnabled(), Disabled: o.Busy || o.StateUnavailable || !s.Installed}, true
 	case "terminal.toggle":
 		return network.TerminalStatus().Toggle, true
 	case "system.toggle":
@@ -58,6 +46,10 @@ func (o Options) Switch(id string) (widget.Switch, bool) {
 	}
 	control := widget.Switch{Disabled: o.Busy || o.StateUnavailable || !s.Installed, Pending: o.PendingOperation == id}
 	switch id {
+	case AllowLANToggleID:
+		control.On = s.RuntimeSettings.AllowLAN
+	case DNSOverrideToggleID:
+		control.On = s.DNSOverride.Enabled
 	case AutostartID:
 		control.On = s.Service.Enabled
 		control.Disabled = control.Disabled || corestatus.StopIssue(s, o.Locale) != "" || !corestatus.AutostartKnown(s)

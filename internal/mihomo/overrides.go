@@ -95,19 +95,28 @@ func applyOverrideLayers(cfg map[string]any, global, profile []byte, policy inst
 type instancePolicy struct {
 	general, listeners, dns map[string]any
 	tun, ipv4Only           bool
-	tunFields               map[string]any
+	tunSettings             TUNSettings
 }
 
 // Compare the values Mihomo will use. An explicit empty list suppresses
 // native defaults, and must remain distinct from an absent or null field.
 func sameTUNOverride(input map[string]any, key string, effective any) bool {
 	switch key {
+	case "device", "dns-mode":
+		// Omission and an explicit zero value both request automatic selection.
+		if effective == nil && input[key] == "" {
+			return true
+		}
+	case "mtu":
+		if effective == nil && input[key] == 0 {
+			return true
+		}
 	case "stack":
 		raw, ok := input[key].(string)
-		stack, pinned := effective.(string)
-		return ok && pinned && strings.EqualFold(raw, stack)
+		stack, valid := effective.(string)
+		return ok && valid && strings.EqualFold(raw, stack)
 	case "dns-hijack", "route-exclude-address":
-		if list, pinned := effective.([]string); pinned {
+		if list, ok := effective.([]string); ok {
 			raw, ok := stringReferences(input, key)
 			if !ok || input[key] == nil {
 				return false
@@ -115,7 +124,7 @@ func sameTUNOverride(input map[string]any, key string, effective any) bool {
 			if key == "route-exclude-address" {
 				return sameTUNPrefixes(raw, list)
 			}
-			return sameTUNList(raw, list)
+			return sameTUNDNSHijack(raw, list)
 		}
 	}
 	return reflect.DeepEqual(input[key], effective)
@@ -152,7 +161,6 @@ func (p instancePolicy) describe(cfg, global, local map[string]any, report *Conf
 		record(key, EditSourceSettings, true)
 	}
 	// These mappings are edited by key, not replaced wholesale.
-	record("profile."+storeFakeIPKey, EditSourceSettings, true)
 	record("dns."+dnsListenKey, EditSourceSettings, true)
 	for _, name := range controllerTLSFields {
 		record("tls."+name, EditSourceSettings, true)
@@ -162,36 +170,45 @@ func (p instancePolicy) describe(cfg, global, local map[string]any, report *Conf
 	input := stringMapping(cfg["tun"])
 	effective := make(map[string]any)
 	maps.Copy(effective, input)
-	maps.Copy(effective, p.tunFields)
-	effective["enable"] = p.tun
+	p.tunSettings.apply(effective, p.tun)
 	if p.tun && p.ipv4Only && input["inet6-address"] == nil {
 		effective["inet6-address"] = []string{}
 	}
 	report.TUNFields = effective
 	report.DNSOrigins.apply(p, effective)
-	keys := maps.Clone(effective)
-	for _, key := range TUNSettingKeys() {
-		if _, ok := keys[key]; !ok {
-			keys[key] = nil
+	managed := TUNSettingKeys()
+	for _, key := range managed {
+		// Preview the actual keys, but do not warn about an override that
+		// already agrees with the core's default.
+		record("tun."+key, EditSourceSettings, !sameTUNOverride(input, key, p.tunSettings.Value(key)))
+	}
+	for _, key := range tunExcludeAliases {
+		if _, ok := input[key]; ok {
+			addresses, valid := stringReferences(input, key)
+			record("tun."+key, EditSourceSettings, !valid || len(addresses) != 0)
 		}
 	}
-	for key, v := range keys {
+	for key, v := range effective {
+		if slices.Contains(managed, key) {
+			continue
+		}
 		path := "tun." + key
 		var owner EditSource
 		switch {
 		case key == "enable":
 			owner = EditSourceTUN
-		case p.tunFields[key] != nil:
-			owner = EditSourceSettings
 		case key == "inet6-address" && p.tun && p.ipv4Only && input[key] == nil:
 			owner = EditSourceAutomatic
-		case !definesField(cfg, path):
-			owner = EditSourceNative
 		}
 		record(path, owner, !sameTUNOverride(input, key, v))
 	}
 	dns, _ := cfg["dns"].(map[string]any)
-	for _, key := range []string{dnsEnableKey, "enhanced-mode", ipv6Key, "nameserver", "default-nameserver", "nameserver-policy", "fake-ip-filter", "proxy-server-nameserver"} {
+	dnsKeys := map[string]bool{dnsEnableKey: true, "enhanced-mode": true, ipv6Key: true, "nameserver": true, "default-nameserver": true,
+		"nameserver-policy": true, "fake-ip-filter": true, "proxy-server-nameserver": true}
+	for key := range p.dns {
+		dnsKeys[key] = true
+	}
+	for key := range dnsKeys {
 		var owner EditSource
 		if key == dnsEnableKey && p.tun && tunNeedsDNS(effective) {
 			owner = EditSourceTUN

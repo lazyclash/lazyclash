@@ -397,3 +397,10 @@ func TestLocalOverrideStatusKeepsDisabledDistinctFromConfigured(t *testing.T) {
 		}
 	}
 }
+
+func (b *overrideEditFixtureBackend) SaveOverrideEdit(ctx context.Context, edit app.OverrideEdit, confirmation *app.CoreRestartConfirmation) (*app.CoreRestartConfirmation, error) {
+	if edit.Toggle {
+		return b.customizationFixtureBackend.SaveOverrideEdit(ctx, edit, confirmation)
+	}
+	return nil, b.WriteProfileDocument(ctx, edit.Document, edit.Text)
+}

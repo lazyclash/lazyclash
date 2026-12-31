@@ -193,6 +193,12 @@ func TestCredentialEditorDisplaysAndCopiesCurrentField(t *testing.T) {
 				t.Fatal("the toast should expire while the editor stays open")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
+			if kind == "auth" {
+				if !m.network.Open || m.network.Kind != "lan" || m.network.Access.Auth.Rows != nil || strings.Contains(m.screen, replacement) {
+					t.Fatal("return to LAN retained credentials")
+				}
+				m, _ = update(m, special(tea.KeyEscape))
+			}
 			if m.network.Open || m.network.Access.Inputs != nil || m.network.Access.Auth.Rows != nil || strings.Contains(m.screen, replacement) {
 				t.Fatal("closing the editor retained credentials")
 			}
@@ -228,7 +234,7 @@ func TestCredentialEditorDropsFailedDraftWhenGenerationChanges(t *testing.T) {
 			if m.network.Step != "load-error" || m.network.Access.Inputs != nil || m.network.Access.Auth.Rows != nil || m.network.Access.SavedSecret != "" {
 				t.Fatal("stale credentials survived on the failed result screen")
 			}
-			if cmd := m.activateNetwork("ports.retry"); cmd == nil || m.network.Step != "loading" || m.job != "ports-load" {
+			if cmd := m.activateNetwork("ports.retry"); cmd == nil || m.network.Step != "load-error" || m.job != "ports-load" {
 				t.Fatal("retry must reload the new generation before allowing an edit")
 			}
 			m.cancel()

@@ -13,7 +13,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
-	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 type coreStatusMsg struct {
@@ -205,11 +204,6 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 	m.refreshClickDirectory(&snapshot)
 	m.reconcileProfileNotices(&snapshot)
 	m.snapshot, m.snapshotReady, m.snapshotStale = snapshot, true, obsolete && m.snapshotStale
-	if m.settings.Number.ID != "" {
-		if _, _, editable := settings.NumberSetting(m.settings.Number.ID, snapshot.CoreSettings); !editable || !snapshot.Installed {
-			m.settings.Number = settings.NumberEditor{}
-		}
-	}
 	if view != nil {
 		if m.pageViews == nil {
 			m.pageViews = make(map[string]pageViewState)

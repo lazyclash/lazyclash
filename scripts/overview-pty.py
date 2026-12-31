@@ -319,7 +319,7 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
             terminal.wait(words[title])
             terminal.wait(marker)
             assert words["system.enable"] not in terminal.screen.text()
-            assert words["network.tunConfig.policy"] not in terminal.screen.text()
+            assert words["tun.enable"] not in terminal.screen.text()
             terminal.key(b"\x1b")
             terminal.wait_absent(marker)
             terminal.settle()
@@ -345,7 +345,7 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
         point = terminal.screen.setting_control(heading, "⚙")
         assert point, "missing settings detail: " + heading
         click_point(terminal, point)
-        cancel = words["profiles.close" if section == "system" else "ports.cancel"]
+        cancel = words["ports.back" if section == "system" else "ports.cancel"]
         terminal.wait(title)
         terminal.wait(cancel)
         if section == "system":
@@ -383,23 +383,22 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
             "Network dialog did not return to 160x45")
         if section == "tun" and scenario == "pending":
             terminal.wait(cancel)
-            # Host policy is a readout here. The saved policy differs from
-            # the running state, and leaving the dialog must not change either.
+            # The runtime mismatch needs an explicit recovery action.
             terminal.wait(words["diagnostic.snapshot.tunMismatch"])
-            for key, state in (("runtime", "tun.notApplied"), ("policy", "dashboard.control.on")):
-                label = words["network.tunConfig." + key]
-                assert terminal.screen.setting_control(label, words[state])
+            assert terminal.screen.setting_control(words["network.tunConfig.runtime"], words["tun.notApplied"])
+            terminal.wait(words["tun.retry"])
+            terminal.wait(words["tun.clear"])
         if section == "tun":
             # The backdrop can contain the same Chinese word in a status label.
             left, top, right, bottom = check_network_modal(terminal, title, profile)
             point = next((x, y) for x, y in text_points(terminal, cancel) if left < x < right and top < y < bottom)
-            # Saving an unchanged editor must leave every field inherited.
-            terminal.wait(words["tun.settings.pinned"])
+            # Wait for the editable form before closing without saving.
+            terminal.wait(words["tun.field.device"])
             click_point(terminal, point)
         else:
             terminal.key(b"\x1b")
         # The settings row's Enter hint uses the same text as the dialog title.
-        modal_action = {"system": "system.enable", "terminal": "profile_settings.save", "tun": "network.tunConfig.policy"}
+        modal_action = {"system": "system.enable", "terminal": "profile_settings.save", "tun": "tun.enable"}
         terminal.wait_absent(words[modal_action[section]])
         terminal.settle()
         # Keyboard activation reopens the editor that the mouse entered.
@@ -548,9 +547,16 @@ def inspect_network_card(terminal, outline, words, scenario):
         assert hidden not in card_text, "network summary retained " + hidden
 
 
-def check_network_switch(row, on):
+def check_network_switch(row, on, *, gear=True):
     tracks = ("░░██", "\ue0b6 \ue0b6\ue0b4") if on else ("██░░", "\ue0b6\ue0b4 \ue0b4")
-    assert "⚙" in row and any(track in row for track in tracks), row
+    if gear:
+        assert "⚙" in row, row
+    assert any(track in row for track in tracks), row
+
+
+def network_switch_point(screen, label):
+    gear, y = screen.setting_control(label, "⚙")
+    return next(x for x in range(gear, screen.columns) if screen.cells[y][x] in ("░", "█", "\ue0b6")), y
 
 
 def route_mode_titles(preview, terminal, words, x, y, right, bottom):
@@ -1610,6 +1616,17 @@ def exercise_profile_state(preview, terminal, output, words, profile, scenario, 
     print(f"PASS {scenario}: overview title and actions, proxy empty state and navigation", flush=True)
 
 
+def open_tun_settings(terminal, words):
+    before = len(terminal.text())
+    click_point(terminal, terminal.screen.setting_control(words["dashboard.network.tun"], "⚙"))
+    terminal.wait(words["tun.field.device"])
+    terminal.wait(words["tun.field.route-exclude-address"])
+    # The settled screen alone would miss a short-lived loading dialog.
+    opening = terminal.text()[before:]
+    for key in ("ports.loading_current", "network.tunConfig.loading"):
+        assert words[key].strip() not in opening, "TUN settings flashed a loading dialog"
+
+
 def open_terminal_settings(terminal, words, *, manual=False):
     # The initial compact frame can show the same heading at a different position.
     terminal.wait_until(lambda: "".join(terminal.screen.cells[-1]).strip(), "Missing full-height overview footer")
@@ -1640,6 +1657,54 @@ def terminal_dialog_text(terminal, words, profile):
     return "\n".join("".join(row[left:right]) for row in terminal.screen.cells[top:bottom])
 
 
+def exercise_terminal_integration(preview, terminal, output, words, report, args):
+    terminal.wait(words["terminal.title"])
+    open_terminal_settings(terminal, words)
+    install = words["dashboard.network.installIntegration"]
+    remove = words["dashboard.network.removeIntegration"]
+    repair = words["dashboard.network.repairIntegration"]
+    title = words["terminal.integration.removeTitle"] % "Bash"
+    for width, height in ((120, 32), (80, 24), (40, 16)):
+        terminal.resize(width, height)
+        terminal.settle()
+        terminal.wait(repair)
+        terminal.wait(remove)
+        preview.capture(terminal, output, f"repair-{width}x{height}", args)
+    terminal.resize(80, 24)
+    terminal.settle()
+    terminal.key(b"\r")
+    terminal.wait(words["terminal.integration.installed"])
+    terminal.wait_absent(repair)
+    terminal.wait(words["terminal.activationCopy"])
+    terminal.click_text(remove)
+    terminal.wait(title)
+    terminal.settle()
+    preview.capture(terminal, output, "confirm-80x24", args)
+    terminal.key(b"\r")
+    terminal.wait_absent(title)
+    terminal.wait(words["terminal.activationCopy"])
+    terminal.click_text(remove)
+    terminal.wait(title)
+    terminal.key(b"\t\r")
+    terminal.wait_absent(title)
+    terminal.wait(install)
+    terminal.settle()
+    preview.capture(terminal, output, "removed-80x24", args)
+    terminal.click_text(install)
+    terminal.wait(words["terminal.activationCopy"])
+    terminal.settle()
+    preview.capture(terminal, output, "installed-80x24", args)
+    assert clipboard_command(terminal, words) == b"source '/test/bash.sh'"
+    terminal.key(b"\x1b")
+    # The underlying settings footer can repeat the dialog title.
+    terminal.wait_absent(words["terminal.activationCopy"])
+    terminal.wait("17897 ❯")
+    terminal.exit()
+    calls = json.loads(report.read_text())
+    assert calls["terminal_changes"] == calls["settings_writes"] == calls["service_changes"] == 0, calls
+    print("PASS shell integration: repair, safe cancel, remove, reinstall, activation copy", flush=True)
+
+
 def exercise_terminal_settings(preview, terminal, output, words, profile, report, args):
     terminal.wait(words["terminal.title"])
     open_terminal_settings(terminal, words)
@@ -1657,7 +1722,8 @@ def exercise_terminal_settings(preview, terminal, output, words, profile, report
         assert action_row == label_row or (width == 40 and action_row == label_row + 1), text
         labels = (words["network.terminalConfig.shell"], words["network.terminalConfig.state"],
                   words["network.manualConfig.address"])
-        rows = [y for y, line in enumerate(lines) if any(label in line for label in labels)]
+        rows = [y for y, line in enumerate(lines) if any(label in line for label in labels)
+                and words["network.terminalConfig.integration"] not in line]
         step = 1 if height == 16 else 2
         assert len(rows) == 3 and rows[1] - rows[0] == rows[2] - rows[1] == step, text
         assert words["network.terminalConfig.default"] in text and help_text[:16] not in text
@@ -1774,7 +1840,7 @@ def check_network_hover(preview, terminal, output, words, profile, args):
     x, y = screen.require_text(label)
     gear, _ = screen.setting_control(label, "⚙")
     row = screen.cells[y]
-    track = next(i for i in range(gear, len(row)) if row[i] in ("░", "█", "\ue0b6"))
+    track, _ = network_switch_point(screen, label)
     status = next(i for i in range(gear + 1, track - 2) if row[i].strip())
     left, right = x - 2, track + 6
     original, styles = row[left:right], screen.styles[y][:]
@@ -1871,7 +1937,10 @@ def exercise_temporary_bash(preview, terminal, output, words, report, args):
     for width, height in ((120, 32), (80, 24), (40, 16)):
         terminal.resize(width, height)
         terminal.settle()
-        terminal.wait(words["terminal.useNow"])
+        # "Enable now" also appears in the body before the buttons are drawn.
+        terminal.wait_until(lambda: terminal.screen.find_text(words["wizard.cancel"]),
+                            "Temporary Bash confirmation did not render its buttons")
+        terminal.screen.require_text(words["terminal.useNow"])
         terminal.screen.require_text(words["wizard.cancel"])
         terminal.screen.require_text("exit")
         preview.capture(terminal, output, f"temporary-{width}x{height}", args)
@@ -1925,15 +1994,61 @@ def exercise(preview, binary, output, language, profile, scenario, args):
     try:
         if scenario == "tun-notices":
             terminal.wait(words["dashboard.network.tun"])
+            terminal.settle()
+            open_tun_settings(terminal, words)
+            preview.capture(terminal, output, "from-overview-160x45", args)
+            terminal.key(b"\x1b")
+            terminal.wait_absent(words["tun.field.device"])
+            terminal.settle()
+            edit = words["dashboard.overview.network"]
+            click_point(terminal, heading_point(terminal, edit))
+            terminal.wait("17897 ❯")
+            terminal.settle()
+            open_tun_settings(terminal, words)
+            terminal.wait(words["tun.needs_grant"])
+            terminal.wait("Meta")
+            terminal.wait("9000")
+            for w, h in ((160, 45), (80, 24)):
+                terminal.resize(w, h)
+                terminal.settle()
+                terminal.wait(words["tun.field.route-exclude-address"])
+                preview.capture(terminal, output, f"defaults-{w}x{h}", args)
+            terminal.key(b"\x1bOP")  # F1 also works inside an input.
+            terminal.wait("tun.device")
+            terminal.key(b"\x1b")
+            terminal.wait_absent("tun.device")
+            terminal.resize(160, 45)
+            terminal.settle()
+            for field, hint, capture in (
+                ("tun.authorization", "CAP_NET_ADMIN", "permission-help"),
+                ("tun.field.stack", "tun.stack", "stack-help"),
+                ("tun.field.dns-hijack", "tun.dns-hijack", "hijack-help"),
+            ):
+                x, y = terminal.screen.require_text(words[field])
+                terminal.hover(terminal.screen.cells[y].index("ⓘ", x), y)
+                terminal.wait(hint)
+                if field == "tun.field.stack":
+                    for line in words[field + ".tooltip"].splitlines():
+                        terminal.wait(line)
+                preview.capture(terminal, output, capture + "-160x45", args)
+                terminal.hover(0, 0)
+                terminal.wait_absent(hint)
+            terminal.click_text(words["tun.grant"])
+            terminal.wait(words["tun.grant_title"])
+            terminal.key(b"\r")  # Cancel is the default, even on first authorization.
+            terminal.wait(words["tun.field.device"])
+            terminal.wait(words["tun.needs_grant"])
+            terminal.key(b"\x1b")
+            terminal.wait_absent(words["tun.field.device"])
+            terminal.key(b"\x1b")
+            terminal.wait_absent("17897 ❯")
+            terminal.settle()
             for confirm, pending, outcome in (
                 ("tun.grant", "tun.authorizing", "tun.enabled"),
                 ("tun.disable", "tun.disabling", "tun.disabled"),
                 ("tun.enable", "tun.enabling", "tun.enabled"),
             ):
-                x, y = terminal.screen.require_text(words["dashboard.overview.network"])
-                right = terminal.screen.cells[y].index("›", x)
-                _, row = terminal.screen.require_text(words["dashboard.network.tun"])
-                terminal.click(right - 2, row)
+                click_point(terminal, network_switch_point(terminal.screen, words["dashboard.network.tun"]))
                 terminal.wait(words[confirm])
                 if confirm == "tun.grant":
                     terminal.settle()
@@ -1949,31 +2064,100 @@ def exercise(preview, binary, output, language, profile, scenario, args):
                 assert time.monotonic() - shown >= 2.7, "TUN result disappeared too soon"
                 assert words["tun.authorizing"] not in terminal.screen.text()
             preview.capture(terminal, output, "cleared", args)
-            edit = words["dashboard.overview.network"]
             click_point(terminal, heading_point(terminal, edit))
             terminal.wait("17897 ❯")
             terminal.settle()
-            click_point(terminal, terminal.screen.setting_control(words["dashboard.network.tun"], "⚙"))
-            terminal.wait(words["tun.settings.pinned"])
-            terminal.wait("1500")
-            terminal.wait("Mips")
+            open_tun_settings(terminal, words)
+            terminal.wait("9000")
+            terminal.wait("mips")
             terminal.settle()
-            for w, h in ((160,45), (80,24), (120,32), (160,45)):
+            terminal.click_text(words["tun.enable"])
+            terminal.wait(words["tun.confirm_disable"])
+            terminal.key(b"\x1b")
+            terminal.wait(words["tun.field.device"])
+            terminal.click_text(words["tun.field.device"])
+            terminal.settle()
+            for w, h in ((160, 45), (80, 24), (120, 32), (160, 45)):
                 terminal.resize(w, h)
                 terminal.settle()
                 terminal.wait(words["network.tunConfig.title"])
+                for key in ("device", "stack", "mtu", "auto-route", "auto-redirect", "auto-detect-interface",
+                            "strict-route", "dns-mode", "dns-hijack", "route-exclude-address"):
+                    terminal.wait(words["tun.field." + key])
+                stack_y = terminal.screen.require_text(words["tun.field.stack"])[1]
+                titles = {label: (next(x for x, y in text_points(terminal, label) if y == stack_y),
+                                  stack_y, cell_width(label)) for label in ("mips", "mixed", "system", "gvisor")}
+                check_segmented_selection(terminal, titles, "mips", profile)
+                dns_y = terminal.screen.require_text(words["tun.field.dns-mode"])[1]
+                dns = {label: (next(x for x, y in text_points(terminal, label) if y == dns_y),
+                                  dns_y, cell_width(label))
+                       for label in ("auto", "disabled", "native", "hijack")}
+                check_segmented_selection(terminal, dns, "auto", profile)
+                assert words["network.tunConfig.live"] not in terminal.screen.text()
+                assert words["tun.settings.nativeDNS"] not in terminal.screen.text()
+                for key, on in (("auto-route", True), ("auto-redirect", False),
+                                ("auto-detect-interface", True), ("strict-route", False)):
+                    x, y = terminal.screen.require_text(words["tun.field." + key])
+                    check_network_switch("".join(terminal.screen.cells[y][x:]), on, gear=False)
                 preview.capture(terminal, output, f"settings-{w}x{h}", args)
-            terminal.key(b"\x1b[B")
+            terminal.key(b"TestTun")
+            terminal.wait("TestTun")
+            terminal.key(b"\t\x1b[C")
             terminal.settle()
+            check_segmented_selection(terminal, titles, "mips", profile, focused="mixed")
             terminal.key(b"\r")
-            terminal.wait("gVisor")
-            terminal.wait("Mixed")
             terminal.settle()
+            check_segmented_selection(terminal, titles, "mixed", profile, focused="mixed")
             preview.capture(terminal, output, "stack-160x45", args)
+            terminal.key(b"\t1500")
+            terminal.wait("1500")
+            terminal.click(*dns["native"][:2])
+            terminal.settle()
+            check_segmented_selection(terminal, dns, "native", profile)
+            terminal.key(b"?")
+            terminal.wait("tun.dns-mode")
+            preview.capture(terminal, output, "dns-help-160x45", args)
             terminal.key(b"\x1b")
-            terminal.wait_absent("gVisor")
+            terminal.wait_absent("tun.dns-mode")
+            terminal.wait("TestTun")
+            terminal.click_text(words["tun.field.auto-route"])
+            terminal.settle()
+            assert words["tun.settings.manual"].split(".")[0] not in terminal.screen.text()
+            terminal.click_text("any:53")
+            terminal.key(b"\x05\x15")  # Move to end of line, then clear the DNS list.
+            terminal.wait(words["tun.field.dns-hijack.placeholder"])
+            terminal.paste("any:53, tcp://any:53")
+            terminal.wait("tcp://any:53")
+            terminal.key(b"\t")
+            terminal.paste("192.0.2.0/24, 198.51.100.0/24\n203.0.113.0/24, fd00::/8")
+            terminal.wait("fd00::/8")
+            subnets = ["192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "fd00::/8"]
+            first = terminal.screen.require_text(subnets[0])[1]
+            for i, subnet in enumerate(subnets):
+                assert terminal.screen.require_text(subnet)[1] == first + i
+            preview.capture(terminal, output, "lists-160x45", args)
+            click_point(terminal, list(text_points(terminal, words["profile_settings.save"]))[-1])
+            terminal.wait(words["tun.settings.review"])
+            terminal.wait(words["tun.settings.coreDefault"] + " (mips) → mixed")
+            terminal.wait("auto → native")
+            terminal.wait("tcp://any:53")
+            for subnet in subnets:
+                terminal.wait(subnet)
+            terminal.wait(words["tun.settings.manual"].split(".")[0])
+            terminal.wait(words["network.tunConfig.live"].split(".")[0])
+            terminal.wait(words["ports.back_edit"])
+            preview.capture(terminal, output, "review-160x45", args)
             terminal.key(b"\x1b")
-            terminal.wait_absent(words["network.tunConfig.policy"])
+            terminal.wait_absent(words["tun.settings.review"])
+            terminal.wait("192.0.2.0/24")
+            terminal.click_text(words["tun.settings.reset"])
+            terminal.wait("9000")
+            terminal.wait("Meta")
+            terminal.wait("any:53")
+            for value in ("TestTun", "192.0.2.0/24", "1500", "tcp://any:53"):
+                terminal.wait_absent(value)
+            terminal.key(b"\x1b")
+            terminal.wait_absent(words["tun.enable"])
             terminal.exit()
             report_data = json.loads(report.read_text())
             assert report_data["tun_changes"] == 3 and report_data["settings_writes"] == 0, report_data
@@ -2016,6 +2200,9 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             return
         if scenario == "desktop":
             exercise_desktop(preview, terminal, output, words, report, profile, args)
+            return
+        if scenario == "terminal-integration":
+            exercise_terminal_integration(preview, terminal, output, words, report, args)
             return
         if scenario == "terminal-settings":
             exercise_terminal_settings(preview, terminal, output, words, profile, report, args)
@@ -2339,7 +2526,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         assert calls["website_github"] == calls["website_google"] == calls["website_cloudflare"] == calls["website_bilibili"] == 0, calls
         assert calls["service_changes"] == calls["modes"] == calls["selections"] == 0, calls
         assert calls["tun_changes"] == calls["terminal_changes"] == 0, calls
-        assert calls["settings_reads"] == 1 and calls["settings_writes"] == 0, calls
+        assert calls["settings_reads"] == calls["settings_writes"] == 0, calls
         assert calls["runtime_queries"] > 0, calls
         if scenario in ("stopped", "unavailable"):
             assert calls["ip_lookups"] == 0, calls
@@ -2365,7 +2552,7 @@ def main():
     parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary (default: build a temporary one)")
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
-    parser.add_argument("--scenario", choices=["running", "desktop", "stopped", "start-limit", "tun-notices", "unavailable", "mode-read-error", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", "manual-dash", "manual-nu", "manual-credentials", "activation-command", "terminal-settings", "terminal-toggle", "terminal-start", "temporary-bash", *PROFILE_SCENARIOS], action="append")
+    parser.add_argument("--scenario", choices=["running", "desktop", "stopped", "start-limit", "tun-notices", "unavailable", "mode-read-error", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", "manual-dash", "manual-nu", "manual-credentials", "activation-command", "terminal-integration", "terminal-settings", "terminal-toggle", "terminal-start", "temporary-bash", *PROFILE_SCENARIOS], action="append")
     sys.dont_write_bytecode = True
     import pty_driver as preview
     preview.capture_arguments(parser)

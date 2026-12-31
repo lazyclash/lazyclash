@@ -68,8 +68,8 @@ func (p *Model) EditingAccess() bool {
 }
 
 func (p *Model) FirstField() string {
-	if p.Kind == DNSOverrideID && p.Core.tab != basicID {
-		return p.Core.tab
+	if p.Kind == DNSOverrideID && p.Core.YAML != nil {
+		return DNSYAMLID
 	}
 	if p.Kind == "tun" {
 		return "tun.field.device"
@@ -99,10 +99,7 @@ func (p *Model) FirstField() string {
 }
 
 func (p *Model) Field(id string) *textinput.Model {
-	if p.Kind == "tun" && id == TUNInput && p.TUN.Editing != "" && len(p.TUN.Choices()) == 0 {
-		return &p.TUN.Input
-	}
-	if p.Core != nil && !p.Core.Enabled {
+	if p.Core != nil && p.Kind != DNSOverrideID && !p.Core.Enabled {
 		return nil
 	}
 	if p.Kind == "auth" {
@@ -421,7 +418,7 @@ func (m Editor) AccessReview(d *modal.Document) {
 		next["ports.origins"] = app.NormalizeControllerOrigins(next["ports.origins"])
 	}
 	renderValue := func(id, v string) string {
-		if id == "ports.private" || id == ControlEnabledID {
+		if id == ControlEnabledID {
 			if v == "true" {
 				return m.Locale.T("dashboard.control.on")
 			}
@@ -481,23 +478,23 @@ func (p *Model) setControlEnabled(enabled bool) {
 
 // LoadAccess installs only the data for the active editor. A toggle requested
 // from the overview is applied after the saved values have been loaded.
-func (m Editor) LoadAccess(generation, secret string, addresses []app.BindAddressOption) {
+func (m Editor) LoadAccess(generation, secret string) {
 	p := m.Panel
 	m.InitAccess()
+	p.Access.Generation = generation
 	switch p.Kind {
 	case "control":
-		p.Access.Generation, p.Access.SavedSecret = generation, secret
+		p.Access.SavedSecret = secret
 		p.Access.Inputs["ports.secret"].SetValue(secret)
-		if p.PendingControlToggle != nil {
-			p.setControlEnabled(*p.PendingControlToggle)
-			p.PendingControlToggle = nil
+		if p.PendingToggle != nil {
+			p.setControlEnabled(*p.PendingToggle)
+			p.PendingToggle = nil
 			p.Focus = ControlEnabledID
 		}
 	case "lan":
-		m.initBindMenu(addresses)
-		if p.PendingLANToggle != nil {
-			p.Access.AllowLAN = *p.PendingLANToggle
-			p.PendingLANToggle = nil
+		if p.PendingToggle != nil {
+			p.Access.AllowLAN = *p.PendingToggle
+			p.PendingToggle = nil
 			p.Focus = AllowLANID
 		}
 	}

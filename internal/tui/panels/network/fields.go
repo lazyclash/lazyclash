@@ -112,6 +112,9 @@ func (m Editor) AccessFields(d *modal.Document) {
 	switch m.Panel.Kind {
 	case "lan", "rules":
 		m.drawNetworkAccess(d)
+		if m.Panel.Kind == "lan" {
+			m.accessLinks(d)
+		}
 	case "auth":
 		m.proxyAuthEdit(d)
 	case "proxy":
@@ -130,6 +133,7 @@ func (m Editor) AccessFields(d *modal.Document) {
 		if m.Height >= 22 {
 			d.Blank()
 		}
+		m.savedProxyAddress(d)
 	case "control":
 		m.accessControlFields(d)
 	}
@@ -188,10 +192,6 @@ func (m Editor) accessControlFields(d *modal.Document) {
 		saved = accessValues(p.Current)
 		saved["ports.secret"] = p.Access.SavedSecret
 		private = p.Current.AllowPrivateNetwork
-		saved["ports.private"] = m.Locale.T("dashboard.control.off")
-		if private {
-			saved["ports.private"] = m.Locale.T("dashboard.control.on")
-		}
 	}
 	value := func(id string) string {
 		if input := p.Field(id); input != nil {
@@ -365,7 +365,7 @@ func (p *Model) Textarea(id string) *textarea.Model {
 		id == SystemBypassField && !p.Access.Sections[SystemBypassSection]) {
 		return nil
 	}
-	if p.Kind == "control" && !p.Access.ControlEnabled || p.Core != nil && !p.Core.Enabled {
+	if p.Kind == "control" && !p.Access.ControlEnabled || p.Core != nil && p.Kind != DNSOverrideID && !p.Core.Enabled {
 		return nil
 	}
 	if id == SkipAuthPrefixesID && !p.Access.Auth.hasValidAccount() {

@@ -97,7 +97,10 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 		Desired:      app.DesiredState{Known: true, Running: true},
 		Capabilities: app.Capabilities{Scope: "user", Backend: service.SystemdBackend, Runtime: app.Capability{Supported: true}},
 	}
-	s.RuntimeSettings.MixedPort = s.MixedPort
+	s.RuntimeSettings = app.RuntimeSettings{
+		MixedPort: s.MixedPort, ControllerPort: 19097,
+		AccessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs},
+	}
 	if scenario == "desktop" || scenario == "pending" {
 		s.TerminalBypass.Current = proxy.Bypass
 	}
@@ -126,16 +129,18 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 				controller.DefaultProxyDelayURL: {History: []controller.ProxyHistory{{Time: time.Now().Add(-time.Minute), Delay: ms}}},
 			}}
 		}
+	case "terminal-integration":
+		s.TerminalProxy = shellproxy.Status{Shell: "bash", State: "incomplete", Integration: "incomplete"}
 	case "terminal-settings":
 		s.TerminalDefault = true
 		s.TerminalProxy = shellproxy.Status{Shell: "bash", State: "on", Desired: true, Managed: true,
-			Loaded: true, Installed: true, MixedPort: s.MixedPort}
+			Loaded: true, Installed: true, Integration: "installed", MixedPort: s.MixedPort}
 	case "manual-credentials":
 		s.TerminalProxy = shellproxy.Status{State: "unsupported", Shell: "dash"}
 		s.TerminalPort, s.TerminalAuthRequired = s.MixedPort, true
 		s.RuntimeSettings.ProxyUserCount = 2
 	case "activation-command":
-		s.TerminalProxy = shellproxy.Status{Shell: "bash", State: "pending", Pending: true, Desired: true,
+		s.TerminalProxy = shellproxy.Status{Shell: "bash", State: "pending", Pending: true, Desired: true, Installed: true, Integration: "installed",
 			ActivationCommand: "source '/home/demo/.config/lazyclash/shell/bash.sh'"}
 	case "temporary-bash":
 		s.TerminalProxy = shellproxy.Status{State: "unsupported", Shell: "dash", CanStartBash: true}
@@ -188,6 +193,9 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 	}
 	if s.Service.Active && s.ServiceError == "" {
 		s.TerminalPort = s.MixedPort
+	}
+	if s.Capabilities.TUN.Supported {
+		s.TUNEditor = &app.TUNEditor{Generation: s.Generation}
 	}
 	b := &overviewPTYBackend{fakeBackend: &fakeBackend{snapshot: s}, scenario: scenario}
 	if scenario == "manual-credentials" {
@@ -368,15 +376,8 @@ func (b *overviewPTYBackend) SelectObserved(ctx context.Context, _ app.ProxySele
 	return ctx.Err()
 }
 
-func (b *overviewPTYBackend) GetTUNSettings(ctx context.Context) (app.TUNEditor, error) {
-	entries := map[string]app.TUNField{}
-	for _, k := range mihomo.TUNSettingKeys() {
-		entries[k] = app.TUNField{Source: mihomo.EditSourceNative}
-	}
-	entries["device"] = app.TUNField{Text: "Meta", Source: mihomo.EditSourceGlobalOverlay}
-	entries["stack"] = app.TUNField{Text: "mips", Source: mihomo.EditSourceBase}
-	entries["dns-hijack"] = app.TUNField{Text: "any:53, tcp://any:53", Source: mihomo.EditSourceOverlay}
-	return app.TUNEditor{Settings: mihomo.TUNSettings{MTU: 1500}, Generation: "fixture", Inherited: entries}, ctx.Err()
+func (b *overviewPTYBackend) GetTUNSettings(context.Context) (app.TUNEditor, error) {
+	return app.TUNEditor{}, errors.New("unexpected second read of TUN settings")
 }
 func (b *overviewPTYBackend) SaveTUNSettings(ctx context.Context, _ string, _ mihomo.TUNSettings) error {
 	b.settingsWrites.Add(1)
@@ -423,10 +424,7 @@ func (b *overviewPTYBackend) SetTerminalProxy(ctx context.Context, _ bool) error
 
 func (b *overviewPTYBackend) GetRuntimeSettings(ctx context.Context) (app.RuntimeSettings, error) {
 	b.settingsReads.Add(1)
-	return app.RuntimeSettings{
-		MixedPort: b.snapshot.MixedPort, ControllerPort: 19097,
-		AccessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs},
-	}, ctx.Err()
+	return b.snapshot.RuntimeSettings, ctx.Err()
 }
 
 func (b *overviewPTYBackend) ApplyRuntimeSettings(ctx context.Context, _ app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error) {

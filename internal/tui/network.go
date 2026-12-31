@@ -15,6 +15,10 @@ import (
 )
 
 func (m *Model) openNetwork(kind string) tea.Cmd {
+	return m.openNetworkEditor(kind, nil)
+}
+
+func (m *Model) openNetworkEditor(kind string, toggle *bool) tea.Cmd {
 	if kind == "system" && !m.navigationOptions().networkView().CanOpenSettings() {
 		return nil
 	}
@@ -23,6 +27,7 @@ func (m *Model) openNetwork(kind string) tea.Cmd {
 		return nil
 	}
 	p := network.New()
+	p.PendingToggle = toggle
 	p.Kind, p.Open, p.ReturnFocus, p.Reveal = kind, true, m.focus, true
 	switch kind {
 	case "terminal":
@@ -57,6 +62,9 @@ func (m *Model) acceptNetwork(msg networkMsg) tea.Cmd {
 	if msg.id != m.id || !m.network.Open || msg.kind == "prepare" && m.network.Step != "preparing" {
 		return nil
 	}
+	if msg.kind == "load" && (!m.busy || m.job != "ports-load") {
+		return nil
+	}
 	if msg.kind == "listener-check" {
 		if m.network.Step != "applying" {
 			return nil
@@ -86,6 +94,8 @@ func (m *Model) acceptNetwork(msg networkMsg) tea.Cmd {
 		p.Problem = m.localizeError(msg.err)
 	}
 	switch msg.kind {
+	case "terminal-integration":
+		m.acceptTerminalIntegration(msg)
 	case "terminal-default":
 		if msg.err != nil {
 			p.Step, p.Focus = "edit", "terminal.default"
@@ -98,33 +108,11 @@ func (m *Model) acceptNetwork(msg networkMsg) tea.Cmd {
 		p.Core.Confirmation = msg.coreReview
 		p.Review([]string{"ports.restart_warning"})
 	case "load":
-		if (p.Kind == "auth" || p.Kind == "control") && (!m.snapshot.Installed || msg.generation != m.snapshot.Generation || m.quitting || msg.err == nil && p.Step != "loading") {
-			p.Step, p.Focus, p.Problem = "load-error", "ports.retry", m.tr("diagnostic.settings.editChanged")
+		if msg.err != nil {
+			p.Step, p.Focus = "load-error", "ports.retry"
 			return nil
 		}
-		p.Step, p.Focus = "edit", p.FirstField()
-		if msg.err == nil && p.Kind == "tun" {
-			if msg.tun.Generation != m.snapshot.Generation {
-				p.Step, p.Focus, p.Problem = "load-error", "ports.retry", m.tr("diagnostic.settings.editChanged")
-				return nil
-			}
-			p.InitTUN(msg.tun)
-		} else if msg.err == nil && p.Kind == "auth" {
-			m.network.InitAuth(msg.auth, msg.passwords)
-			p.Access.Generation = msg.generation
-		} else if msg.err == nil {
-			p.Current = msg.settings
-			if p.EditingAccess() {
-				m.networkEditor().LoadAccess(msg.generation, msg.secret, msg.addresses)
-			}
-		} else {
-			p.Step, p.Focus = "load-error", "ports.retry"
-		}
-		for _, area := range p.Access.Areas {
-			if area.Err != nil {
-				p.Step, p.Focus, p.Problem = "load-error", "ports.retry", m.tr("access.listTooLong")
-			}
-		}
+		return m.showNetworkEditor(msg)
 	case "prepare":
 		if p.InvalidateStaleDraft(m.snapshot.Installed, m.snapshot.Generation, m.locale) {
 			return nil
@@ -206,10 +194,25 @@ func (m *Model) closeNetwork() {
 		return
 	}
 	if parent := m.network.Parent; parent != nil {
+		// A child saves only its own fields. Rebase the LAN form on this
+		// verified commit without losing the pending switch or bind address.
+		if parent.Kind == "lan" && m.network.Applied {
+			saved := m.network.Result.Settings
+			parent.Current.AccessRules = saved.AccessRules
+			parent.Current.ProxyUserCount = saved.ProxyUserCount
+			if parent.Current == m.snapshot.RuntimeSettings && !m.snapshotStale {
+				parent.Access.Generation = m.snapshot.Generation
+			}
+		}
+		m.hover = ""
 		m.network = *parent
 		return
 	}
 	m.network.DiscardDraft()
+	if m.network.Kind == network.GeoScheduleID && m.form == geoForm && m.geo != nil {
+		m.geo.focus, m.hover = "geo.schedule", ""
+		return
+	}
 	m.focus = m.network.ReturnFocus
 	if m.network.Kind == "system" || m.network.Kind == "tun" || m.page == "overview" && m.network.Kind == "terminal" {
 		m.syncNetworkActionFocus()
@@ -234,11 +237,14 @@ func (m *Model) dnsProbeSource() app.ConfigSource {
 
 func (m *Model) activateNetwork(id string) tea.Cmd {
 	p := &m.network
+	if p.Open && p.Kind == "terminal" && p.Step == "remove" {
+		return m.terminalRemovalAction(id)
+	}
 	if !p.AcceptsAction(id) {
 		return nil
 	}
 	// A command can arrive between snapshot adoption and the next layout.
-	if (id == "ports.apply" || id == "ports.save" || id == "ports.retry") &&
+	if (id == "ports.apply" || id == "ports.save" || id == "ports.retry" || p.Kind == "tun" && strings.HasPrefix(id, "tun.")) &&
 		p.HasPendingDraft() && p.InvalidateStaleDraft(m.snapshot.Installed, m.snapshot.Generation, m.locale) {
 		return nil
 	}
@@ -269,11 +275,11 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 	if p.Kind == "copyProxy" && strings.HasPrefix(id, network.CopyAccountPrefix) {
 		return m.chooseProxyCopyAccount(id)
 	}
-	if p.Kind == "tun" && (strings.HasPrefix(id, "tun.") || id == "ports.save" || id == "ports.apply" || id == "ports.back" || id == "ports.cancel" && p.TUN.Editing != "") {
+	if p.Kind == "tun" && (strings.HasPrefix(id, "tun.") || id == "ports.save" || id == "ports.apply" || id == "ports.back") {
 		return m.networkTUNActivate(id)
 	}
 	if p.Core != nil && p.Step == "edit" {
-		if domain, ok := p.DNSRouteQuery(id); ok {
+		if domain, ok := p.DNSQueryDomain(id); ok {
 			parent := *p
 			*p = network.NewDNSQuery(domain, &parent)
 			return nil
@@ -286,7 +292,25 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 		}
 	}
 	if p.EditingAccess() && p.Step == "edit" {
+		if p.Kind == "lan" && (id == network.AccessRulesID || id == network.ProxyAuthID) {
+			kind := "rules"
+			if id == network.ProxyAuthID {
+				kind = "auth"
+			}
+			parent := *p
+			parent.Focus, parent.Reveal = id, true
+			cmd := m.openNetwork(kind)
+			// A current snapshot can open the child without a load command.
+			if m.network.Open && m.network.Kind == kind {
+				m.network.Parent = &parent
+				m.hover = ""
+			}
+			return cmd
+		}
 		if p.Kind == "proxy" {
+			if id == network.CopyAddressID {
+				return m.copyProxyAddress()
+			}
 			if handled, cmd := m.networkEditor().PortAction(m.ctx, id, m.animateSwitch); handled {
 				return cmd
 			}
@@ -298,14 +322,15 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 			return cmd
 		}
 	}
+	if action := network.IntegrationAction(id); action != "" {
+		return m.terminalIntegrationAction(action)
+	}
 	switch id {
 	case "system.enable", "system.disable":
 		if p.Open && p.Kind == "system" && id == m.navigationOptions().networkView().DesktopAction() {
 			m.closeNetwork()
 			return m.systemProxyAction(id == "system.enable")
 		}
-	case "terminal.updateIntegration":
-		return m.updateTerminalIntegration()
 	case network.TerminalFormatID:
 		if m.canChooseTerminalFormat() && !m.menu.IsOpen() {
 			if anchor, ok := layout.Find(m.targets, id); ok {
@@ -314,7 +339,7 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 			}
 		}
 	case "terminal.default":
-		if p.Open && p.Kind == "terminal" && p.Step == "edit" && m.navigationOptions().networkView().HasAutomaticTerminal() {
+		if p.Open && p.Kind == "terminal" && p.Step == "edit" && m.navigationOptions().networkView().CanEditTerminalDefault() {
 			p.Terminal.DefaultEnabled = !p.Terminal.DefaultEnabled
 			m.animateSwitch(id, p.Terminal.DefaultEnabled)
 		}
@@ -330,7 +355,7 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 			}
 		}
 	case "terminal.copyActivation":
-		if p.Open && p.Kind == "terminal" && p.Step == "edit" {
+		if p.Open && p.Kind == "terminal" && p.Step == "edit" && m.snapshotReady && !m.snapshotStale {
 			if command := networkview.IntegrationCommand(m.snapshot.TerminalProxy); command != "" {
 				return m.notifyCopyRequest(tea.SetClipboard(command), false)
 			}
@@ -365,6 +390,9 @@ func (m *Model) updateNetworkInput(msg tea.Msg) tea.Cmd {
 
 func (m *Model) networkKey(k tea.KeyPressMsg) tea.Cmd {
 	p := &m.network
+	if p.Kind == "terminal" && p.Step == "remove" {
+		return m.confirmationKey(k, &p.Focus, "terminalRemoval", m.terminalRemovalAction)
+	}
 	key := k.String()
 	// Holding Escape across a child dialog must not discard the parent draft.
 	if key == "esc" && k.IsRepeat {

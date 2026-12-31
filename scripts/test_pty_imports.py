@@ -63,7 +63,7 @@ class DriverImportTests(unittest.TestCase):
         fixture.assert_called_once_with(
             Path('/fixture'), 'TestProxiesPTYFixture',
             environment={'LAZYCLASH_PROXIES_PTY_REPORT': '/report', 'LAZYCLASH_PROXIES_PTY_LANGUAGE': 'en'},
-            language='en', profile='256', screen_type=pty_driver.StyledScreen, columns=160, rows=45)
+            language='en', profile='256', screen_type=pty_driver.StyledScreen, columns=160, rows=45, report_sync=True)
 
     def test_driver_import_is_independent_and_entry_points_export_the_same_classes(self):
         code = '''import json, os, pathlib, runpy, sys

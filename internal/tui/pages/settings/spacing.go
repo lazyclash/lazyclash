@@ -4,8 +4,6 @@ import "slices"
 
 const (
 	compact = iota
-	beforeHeading
-	afterHeading
 	betweenControls
 	besideControl
 	betweenItems
@@ -19,8 +17,6 @@ type cardGap struct {
 func gapBetween(prev, next settingsControl) int {
 	control := func(c settingsControl) bool { return c == settingsSelect || c == settingsSwitch }
 	switch {
-	case prev == settingsGroup:
-		return afterHeading
 	case control(prev) && control(next),
 		prev == settingsSwitch && next == settingsTrailing:
 		// A service button can sit directly below the autostart switch.
@@ -77,10 +73,9 @@ func (c Card) fit(height int, spaced bool) Card {
 	if len(c.Lines) == 0 {
 		return c
 	}
-	content := c.Lines[:len(c.Lines)-c.padding]
+	content := c.Lines
 	count := min(len(c.gaps), height-len(content))
-	// When the grid must scroll, keep both columns compact. Don't spend
-	// inactive-tab padding above the tab strip until every pane can do so.
+	// Keep both columns compact when the grid must scroll.
 	if !spaced || height == c.heights[compact] {
 		count = 0
 	}

@@ -26,7 +26,8 @@ func TestDNSRouteEditor(t *testing.T) {
 			}
 		}
 	}
-	action(CoreEnabledID, routesID, addID)
+	p.Core.DNS.Enabled = true // Opened from the outer switch with a pending activation.
+	action(addID)
 	if _, ok := m.CoreProposal(); ok {
 		t.Fatal("nested editor must not save")
 	}
@@ -92,7 +93,7 @@ func TestDNSRouteEditor(t *testing.T) {
 		t.Fatal("selection changed page")
 	}
 	action(p.dnsKey("m"))
-	if name, ok := p.DNSRouteQuery(routeQueryID); !ok || name != want.Domain {
+	if name, ok := p.DNSQueryDomain(routeQueryID); !ok || name != want.Domain {
 		t.Fatal(name, ok)
 	}
 	action(removeID)
@@ -134,7 +135,7 @@ func TestDNSUnfinishedRuleTracksOnlyActiveEdits(t *testing.T) {
 			t.Fatalf("page %q, focus %q: want changed=%t", p.Core.page, p.Focus, want)
 		}
 	}
-	check(false, routesID, rowPrefix+"0")
+	check(false, rowPrefix+"0")
 	check(true, exactID)
 	check(false, suffixID)
 	check(true, realID, pickID)
@@ -151,84 +152,71 @@ func TestDNSUnfinishedRuleTracksOnlyActiveEdits(t *testing.T) {
 	check(false, cancelID)
 }
 
-func TestDNSOverrideTabsOnlyShowDraft(t *testing.T) {
-	const oldID = "ports.dnsApplied"
+func TestDNSOptionsKeepYAMLSpellingsAndSeparateInheritance(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		locale := i18n.New(lang)
+		p := NewCoreEditor(DNSOverrideID, app.Snapshot{}, locale)
+		for prefix, values := range map[string][]string{
+			ModePrefix: {"fake-ip", "redir-host"},
+			IPv6Prefix: {"true", "false"},
+		} {
+			items := p.dnsChoices(prefix, locale).Items
+			if len(items) != 3 || items[0].Label != locale.T("dns.inherit") ||
+				items[1].Label != values[0] || items[2].Label != values[1] {
+				t.Errorf("%s/%s: unexpected options %+v", lang, prefix, items)
+			}
+		}
+	}
+}
+
+func TestDNSOverrideSinglePageShowsOnlyThePreset(t *testing.T) {
 	for _, lang := range []string{i18n.English, i18n.Chinese} {
 		l := i18n.New(lang)
 		for _, enabled := range []bool{false, true} {
 			s := app.Snapshot{
-				DNSOverride: mihomo.DNSOverride{Enabled: enabled, Nameservers: "https://dns.example/private"},
+				DNSOverride: mihomo.DNSOverride{Enabled: enabled, Nameservers: "192.0.2.1"},
 				DNSPolicies: []mihomo.DNSPolicySummary{{Domain: "lab.example", Real: true}},
 				DNSSources:  map[string]string{"nameserver": "global"},
 			}
 			p := NewCoreEditor(DNSOverrideID, s, l)
 			m := Editor{Panel: &p, Locale: l, Height: 24}
-			for _, tab := range dnsTabs {
-				m.ActivateCoreField(tab)
-				if p.Core.tab != tab || p.Core.page != "" || m.DNSActions() != nil || p.Access.Areas[NameserversID].Value() != s.DNSOverride.Nameservers {
-					t.Fatalf("%s: unexpected page or lost draft", tab)
+			for _, width := range []int{30, 60} {
+				d := modal.Document{Width: width, Locale: l}
+				m.CoreFields(&d)
+				text := ansi.Strip(strings.Join(d.Lines, "\n"))
+				if strings.Contains(text, "lab.example") || !strings.Contains(text, "192.0.2.1") || p.Changed() {
+					t.Fatal("the preset should open without importing any applied settings")
 				}
-				for _, width := range []int{30, 60} {
-					d := modal.Document{Width: width, Locale: l}
-					m.CoreFields(&d)
-					text := ansi.Strip(strings.Join(d.Lines, ""))
-					if strings.Contains(text, "lab.example") || (!enabled && strings.Contains(text, "private")) || strings.Contains(text, "查看已应用配置") || strings.Contains(text, "View applied settings") {
-						t.Fatal(tab, text)
-					}
-					if !enabled && tab == basicID && !strings.Contains(text, l.T("dns.serverCount", 1)) {
-						t.Fatal("missing saved DNS count", text)
-					}
-					for _, hit := range d.Targets {
-						if hit.ID == oldID {
-							t.Fatal(tab, hit)
-						}
-					}
-					p.LayoutDialog(d, nil, 22, false)
-					if slices.Contains(p.Controls, oldID) || p.Focus == oldID {
-						t.Fatal(tab, p.Controls)
-					}
+				p.LayoutDialog(d, nil, 22, false)
+				want := []string{DNSModeID, CoreEnabledID, ModePrefix, IPv6Prefix, NameserversID, bootstrapID, proxyDNSID, addID}
+				if !slices.Equal(p.Controls, want) {
+					t.Fatalf("enabled=%t: expected all fields in one page, got %v", enabled, p.Controls)
 				}
 			}
 		}
 	}
 }
 
-func TestDisabledDNSUsesSavedSummariesWithoutControls(t *testing.T) {
+func TestInactiveDNSPresetRemainsEditable(t *testing.T) {
 	l := i18n.New(i18n.English)
-	saved := mihomo.DNSOverride{ProxyDNS: "https://private.example/dns-query?token=secret"}
-	if err := saved.SetRoutes([]mihomo.DNSRoute{{Domain: "lab.example", Servers: saved.ProxyDNS}}); err != nil {
+	saved := mihomo.DNSOverride{ProxyDNS: "192.0.2.1"}
+	if err := saved.SetRoutes([]mihomo.DNSRoute{{Domain: "lab.example", Servers: "https://private.example/dns-query?token=secret"}}); err != nil {
 		t.Fatal(err)
 	}
 	p := NewCoreEditor(DNSOverrideID, app.Snapshot{DNSOverride: saved}, l)
 	m := Editor{Panel: &p, Locale: l, Height: 24}
-	p.Core.rules[0].Domain = "draft.example"
-	p.Access.Areas[bootstrapID].SetValue("invalid-draft")
-	for _, tab := range []string{routesID, advancedID} {
-		m.ActivateCoreField(tab)
-		d := modal.Document{Width: 35, Locale: l}
-		m.CoreFields(&d)
-		text := ansi.Strip(strings.Join(d.Lines, "\n"))
-		for _, hidden := range []string{"private.example", "secret", "draft"} {
-			if strings.Contains(text, hidden) {
-				t.Fatal(text)
-			}
-		}
-		for _, hit := range d.Targets {
-			if !slices.Contains(dnsTabs, hit.ID) {
-				t.Fatal("interactive disabled control", hit.ID)
-			}
-		}
-		if tab == routesID && (!strings.Contains(text, "lab.example") || !strings.Contains(text, "DoH")) {
-			t.Fatal(text)
-		}
-		if tab == advancedID && (!strings.Contains(text, l.T("dns.inherit")) || !strings.Contains(text, l.T("dns.serverCount", 1))) {
-			t.Fatal(text)
-		}
-	}
-	m.ActivateCoreField(basicID)
 	m.ActivateCoreField(CoreEnabledID)
-	if !p.Core.Enabled || p.Core.rules[0].Domain != "draft.example" || p.Access.Areas[bootstrapID].Value() != "invalid-draft" {
-		t.Fatal("lost unsaved DNS edits")
+	p.Textarea(bootstrapID).SetValue("192.0.2.53")
+	d := modal.Document{Width: 60, Locale: l}
+	m.CoreFields(&d)
+	text := ansi.Strip(strings.Join(d.Lines, "\n"))
+	if !strings.Contains(text, "lab.example") || !strings.Contains(text, "DoH") || strings.Contains(text, "secret") {
+		t.Fatal("the domain table must still redact private resolver URLs")
+	}
+	edit, ok := m.CoreProposal()
+	saved.Bootstrap, saved.DisableDNS = "192.0.2.53", true
+	if !ok || edit.DNS == nil || *edit.DNS != saved {
+		t.Fatal("saving an inactive preset should retain its fields and leave the override off")
 	}
 }
 
@@ -238,7 +226,7 @@ func TestDNSInvalidAdvancedDraftRevealsField(t *testing.T) {
 	m := Editor{Panel: &p, Locale: l}
 	m.ActivateCoreField(CoreEnabledID)
 	p.Textarea(proxyDNSID).SetValue("bad address")
-	if _, ok := m.CoreProposal(); ok || p.Core.tab != advancedID || p.Focus != proxyDNSID || !p.Reveal || p.Problem == "" {
+	if _, ok := m.CoreProposal(); ok || p.Focus != proxyDNSID || !p.Reveal || p.Problem == "" {
 		t.Fatal(p.Focus, p.Problem)
 	}
 }

@@ -14,7 +14,7 @@ func (m *Model) settingsPageHeader() pageHeader {
 		header.summary = m.tr("settings.instance.system")
 		header.compactSummary = header.summary
 	}
-	enabled := !m.quitting && m.settings.Number.ID == ""
+	enabled := !m.quitting
 	if section := m.settings.Shortcut; section != "" {
 		id := "settings.returnOverview"
 		if section == "settings.network" {
@@ -49,7 +49,7 @@ func (m *Model) settingsSectionSelect() widget.Select {
 }
 
 func (m *Model) openSettingsSections() {
-	if !m.pageSelectionMenuAvailable("settings") || m.menu.IsOpen() || m.settings.Number.ID != "" {
+	if !m.pageSelectionMenuAvailable("settings") || m.menu.IsOpen() {
 		return
 	}
 	// Keep the previous body focus and scroll when / is dismissed.

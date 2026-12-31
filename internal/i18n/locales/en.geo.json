@@ -71,5 +71,9 @@
   "diagnostic.geo.mmdb": "invalid or oversized GEO MaxMind database",
   "diagnostic.geo.file": "GEO assets must be regular files without links",
   "diagnostic.geo.sources": "invalid GEO data sources",
-  "diagnostic.geo.copy": "could not copy runtime assets for isolated configuration validation"
+  "diagnostic.geo.copy": "could not copy runtime assets for isolated configuration validation",
+  "geo.schedule": "Auto Update",
+  "geo.enable": "Enable Auto Update",
+  "geo.hours": "hours",
+  "geo.invalidInterval": "Enter a valid positive whole number of hours."
 }

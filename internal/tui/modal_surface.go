@@ -11,6 +11,9 @@ import (
 const modalBackground = theme.ModalBackground
 
 func (m *Model) dashboardDimmed() bool {
+	if m.network.Opening() || m.profileDialogs.fields.opening {
+		return false
+	}
 	return m.feedbackDialogOpen() || m.providersOpen || (m.page == "connections" && m.connections.Confirming)
 }
 

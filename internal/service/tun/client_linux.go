@@ -177,6 +177,9 @@ func (c *Client) Commit(ctx context.Context, pid int, cfg mihomo.TUNConfig) erro
 			}
 		}
 	}
+	// Existing sessions carry the previous resources through reload and
+	// rollback, even if Mihomo recreates the link with a different index.
+	activate := o.Previous == nil
 	o.Resources = p
 	o.Previous = nil
 	o.Phase = Active
@@ -184,7 +187,18 @@ func (c *Client) Commit(ctx context.Context, pid int, cfg mihomo.TUNConfig) erro
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return c.publish(o)
+	if err := c.publish(o); err != nil {
+		return err
+	}
+	if activate && c.StartWatch != nil {
+		release, err := watchRelease(c.registry.path(o.UID))
+		if err != nil {
+			return err
+		}
+		defer release.Close()
+		return c.StartWatch(o, release)
+	}
+	return nil
 }
 
 func (c *Client) Active(ctx context.Context, pid int, cfg mihomo.TUNConfig) (bool, error) {

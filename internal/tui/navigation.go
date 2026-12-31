@@ -272,11 +272,7 @@ func (m *Model) contextOverride(layer inputLayer) string {
 		return m.formHelp()
 	case layerProviders:
 		return m.providerFrame().ContextHelp()
-	case layerNumber:
-		if m.settings.Number.Invalid {
-			return m.tr("settings.numberInvalid")
-		}
-		return m.tr("settings.saveKeys")
+
 	case layerDrawer:
 		return m.tr("navigation.drawer")
 	}
@@ -311,9 +307,6 @@ func (m *Model) contextOverride(layer inputLayer) string {
 		return m.profileImportHelp()
 	}
 	if m.busy && !savingSettingsSwitch(m.page, m.notification.operation.Key) {
-		if m.page == "settings" && m.focus == settings.GeoID && m.notification.operation.Key == m.focus {
-			return m.tr("navigation.controls.activate", m.tr(settings.GeoAction(m.snapshot.Service.Active, true)))
-		}
 		return m.tr("navigation.hints.busy")
 	}
 	if m.livePage() && (m.focus == "core.start" || m.focus == "card.install") {
@@ -449,6 +442,12 @@ func (m *Model) formHelp() string {
 		label := "wizard.cancel"
 		if m.iconPreviewFocus == "icons.confirm" {
 			label = "settings.iconStyle.confirm"
+		}
+		return m.tr("navigation.hints.form", m.tr(label))
+	case overrideRestartForm:
+		label := "wizard.cancel"
+		if m.profileDialogs.restart.focus == "overrideRestart.confirm" {
+			label = "ports.apply_restart"
 		}
 		return m.tr("navigation.hints.form", m.tr(label))
 	case lingerForm:

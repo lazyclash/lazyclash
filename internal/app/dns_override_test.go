@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
@@ -131,7 +130,8 @@ func TestInstanceDNSOverrideSurvivesRefreshAndReleasesInheritedFields(t *testing
 	write(t, second, []byte("dns: {enable: false, nameserver: [192.0.2.4]}\n"))
 	testutil.NoError(t, reopened.Refresh(ctx, "two"))
 	assert(true, "fake-ip", true, "192.0.2.4")
-	saveDNS(t, reopened, mihomo.DNSOverride{})
+	d.Enabled = false
+	saveDNS(t, reopened, d)
 	assert(false, "redir-host", true, "192.0.2.4")
 	snap, err = reopened.Snapshot(ctx)
 	if err != nil || snap.DNSOverride.Enabled || snap.DNSOverride.EnhancedMode != "fake-ip" || snap.ProfileEditNotices != 0 {
@@ -191,6 +191,53 @@ func TestInstanceDNSOverrideUsesPinnedInputAndRollsBack(t *testing.T) {
 	}
 }
 
+func TestDNSOverrideInactiveYAMLPreset(t *testing.T) {
+	a, svc := installedApp(t)
+	ctx := t.Context()
+	testutil.NoError(t, editProfileOverrides(t, a, "", []byte("dns: {enable: true, nameserver: [192.0.2.1]}")))
+	_, base, err := a.loadCurrent()
+	testutil.NoError(t, err)
+	const source = "dns:\n  enable: false\n  prefer-h3: true\n  fallback: [https://dns.example/private-path]\n"
+	d, err := (mihomo.DNSOverride{}).WithYAML(source)
+	testutil.NoError(t, err)
+	svc.active = true
+	validate := a.Validate
+	a.Validate = func(context.Context, string, string, string) error {
+		t.Fatal("saving an inactive preset should not redeploy the core")
+		return nil
+	}
+	saveDNS(t, a, d)
+	a.Validate = validate
+	m, next, err := a.loadCurrent()
+	testutil.NoError(t, err)
+	if m.DNSOverride != d || !bytes.Equal(base.raw, next.raw) || base.target == next.target || len(svc.actions) != 0 {
+		t.Fatal("an inactive edit changed runtime settings or failed to persist the preset")
+	}
+	snap, err := a.Snapshot(ctx)
+	testutil.NoError(t, err)
+	raw, err := json.Marshal(snap)
+	testutil.NoError(t, err)
+	if snap.DNSOverride != d || bytes.Contains(raw, []byte("private-path")) {
+		t.Fatal("the DNS preset was lost or exposed in status output")
+	}
+	svc.active = false
+	d.Enabled = true
+	saveDNS(t, a, d)
+	fields := appliedConfigFields(t, a)["dns"].(map[string]any)
+	if fields["enable"] != false || fields["prefer-h3"] != true ||
+		!reflect.DeepEqual(fields["nameserver"], []any{"192.0.2.1"}) ||
+		!reflect.DeepEqual(fields["fallback"], []any{"https://dns.example/private-path"}) {
+		t.Fatal("activation lost the preset or overwrote inherited fields")
+	}
+	d.Enabled = false
+	saveDNS(t, a, d)
+	m, next, err = a.loadCurrent()
+	testutil.NoError(t, err)
+	if m.DNSOverride != d || !bytes.Equal(base.raw, next.raw) {
+		t.Fatal("deactivation failed to restore the original DNS or retain the saved preset")
+	}
+}
+
 func TestDNSOverrideFailureAndMetadataOnlySave(t *testing.T) {
 	a, svc := installedApp(t)
 	ctx := t.Context()
@@ -206,23 +253,6 @@ func TestDNSOverrideFailureAndMetadataOnlySave(t *testing.T) {
 	if m, generation, err := a.load(); err != nil || generation != edit.Generation || !m.DNSOverride.Enabled ||
 		m.DNSOverride.Nameservers != "" || m.EditNotices != 1 || len(svc.actions) > 0 {
 		t.Fatalf("metadata lost or failed candidate published: %v", err)
-	}
-}
-
-func TestKeepAliveDialogPublishesOneConfirmedEdit(t *testing.T) {
-	a, svc := runningApp(t)
-	edit := keepAliveEdit(t, a, "keep-alive-idle", "3")
-	edit.KeepAlive.Interval = "11"
-	confirmation, err := a.SaveCoreSettings(t.Context(), edit, nil)
-	if err != nil || confirmation == nil || len(svc.actions) != 0 {
-		t.Fatal("edit did not wait for confirmation", err)
-	}
-	if _, err := a.SaveCoreSettings(t.Context(), edit, confirmation); err != nil {
-		t.Fatal(err)
-	}
-	m, _, err := a.load()
-	if err != nil || m.CoreSettings.KeepAlive() != *edit.KeepAlive || !slices.Equal(svc.actions, []string{"restart"}) {
-		t.Fatalf("settings were not committed together: %v %v", svc.actions, err)
 	}
 }
 

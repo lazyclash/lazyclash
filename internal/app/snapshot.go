@@ -30,6 +30,7 @@ type Snapshot struct {
 	TUNNetworkError bool
 	TUNImpact       mihomo.TUNImpact `json:"-"`
 	TUNRuntime      mihomo.TUNConfig `json:"-"`
+	TUNEditor       *TUNEditor       `json:"-" yaml:"-"` // Saved settings, independent of the running listener.
 
 	TUNDiagnostic       error `json:"-"`
 	Installed           bool
@@ -268,6 +269,7 @@ func (a *App) inspectSnapshotLocked(ctx context.Context, out *Snapshot) (manifes
 			out.AppliedRecipeHash = m.Build.fingerprint()
 		}
 		out.Generation = deployed.target
+		out.TUNEditor = m.tunEditor(out.Generation)
 	}
 	manager, systemd := a.Service.(*service.Systemd)
 	if a.Service == nil {

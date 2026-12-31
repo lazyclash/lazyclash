@@ -16,6 +16,11 @@ type Segment struct {
 	Disabled         bool
 }
 
+// ValueSegment keeps a configuration value identical to its visible label.
+func ValueSegment(prefix, value string) Segment {
+	return Segment{ID: prefix + value, Label: value}
+}
+
 // SegmentedSize controls space around segment labels. Optional padding
 // never increases the number of rows or shortens a label.
 type SegmentedSize uint8
@@ -68,12 +73,9 @@ func (s Segmented) NextFocus(step int) string {
 	return ""
 }
 
-// Equal segments wrap in reading order. Keep at least two count cells even
-// on wrapped rows so a second digit cannot move nearby controls.
-func (s Segmented) dimensions(width int) (segmentWidth, perRow int) {
-	if width <= 0 || len(s.Items) == 0 {
-		return 0, 0
-	}
+// MinSegmentWidth is the width each option needs to display its entire label.
+// Reserve two count cells so a second digit cannot move nearby controls.
+func (s Segmented) MinSegmentWidth() int {
 	contentWidth := 0
 	for _, item := range s.Items {
 		w := ansi.StringWidth(item.Label)
@@ -82,7 +84,14 @@ func (s Segmented) dimensions(width int) (segmentWidth, perRow int) {
 		}
 		contentWidth = max(contentWidth, w)
 	}
-	segmentWidth = min(width, contentWidth+2) // focus gutter and trailing padding
+	return contentWidth + 2 // focus gutter and trailing padding
+}
+
+func (s Segmented) dimensions(width int) (segmentWidth, perRow int) {
+	if width <= 0 || len(s.Items) == 0 {
+		return 0, 0
+	}
+	segmentWidth = min(width, s.MinSegmentWidth())
 	// Glyph and color detection can change the end cells without moving siblings.
 	if s.Size != SegmentedCompact {
 		n, preferred := len(s.Items), segmentWidth+2

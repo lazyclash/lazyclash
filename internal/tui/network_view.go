@@ -8,9 +8,17 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
+
+func (m *Model) networkLoadingMessage() string {
+	if m.network.Kind == "tun" {
+		return m.tr("network.tunConfig.loading")
+	}
+	return m.tr("ports.loading_current")
+}
 
 func (m *Model) networkDocument(width int) (modal.Document, []modal.Action, string) {
 	p := &m.network
@@ -51,7 +59,7 @@ func (m *Model) networkDocument(width int) (modal.Document, []modal.Action, stri
 	switch p.Step {
 	case "loading":
 		subtitle = m.tr("ports.loading")
-		d.Working(m.spinner.View(), m.tr("ports.loading_current"))
+		d.Working(m.spinner.View(), m.networkLoadingMessage())
 	case "preparing":
 		subtitle = m.tr("ports.checking")
 		d.Label(m.tr("ports.checking_title"))
@@ -61,6 +69,9 @@ func (m *Model) networkDocument(width int) (modal.Document, []modal.Action, stri
 			m.networkEditor().CoreFields(&d)
 			if actions := m.networkEditor().DNSActions(); actions != nil {
 				return d, actions, ""
+			}
+			if p.Kind == network.DNSOverrideID {
+				buttons = append(buttons, modal.Action{ID: network.DNSQueryID, Label: m.tr(network.DNSQueryID)})
 			}
 		} else if p.EditingAccess() {
 			if p.Kind == "proxy" {
@@ -145,6 +156,9 @@ func (m *Model) networkDocument(width int) (modal.Document, []modal.Action, stri
 }
 
 func (m *Model) renderNetwork(base string) (string, []layout.Region) {
+	if m.network.Opening() {
+		return base, nil
+	}
 	if m.network.CopyTarget != nil && !m.currentCopyTarget(m.network.CopyTarget, m.network.Parent) {
 		m.network = *m.network.Parent
 	}
@@ -156,6 +170,9 @@ func (m *Model) renderNetwork(base string) (string, []layout.Region) {
 		p.InvalidateStaleDraft(m.snapshot.Installed, m.snapshot.Generation, m.locale)
 	}
 	p.ResetBounds()
+	if p.Kind == "terminal" && p.Step == "remove" {
+		return m.renderTerminalRemoval(base)
+	}
 	w, h := m.width, m.modalHeight()
 	floating := p.Kind != "" || m.canFloatDocument()
 	if p.Kind != "" {
@@ -167,7 +184,7 @@ func (m *Model) renderNetwork(base string) (string, []layout.Region) {
 		p.SuspendLayout()
 		label := m.resizeDialogMessage()
 		if m.busy {
-			label = m.tr("ports.loading_message")
+			label = m.networkLoadingMessage()
 			if p.Cancelling {
 				label = m.tr("model.canceling")
 			}
@@ -199,7 +216,11 @@ func (m *Model) renderNetwork(base string) (string, []layout.Region) {
 func (m *Model) networkEditor() network.Editor {
 	return network.Editor{
 		DNSInterfaces: app.DNSInterfaces,
-		Panel:         &m.network, Rows: m.modalRows(), Locale: m.locale, HideScrollbars: m.hideScrollbars,
+		NewYAML: func(text string) network.DNSYAMLEditor {
+			editor := document.NewEditor(text)
+			return &editor
+		},
+		Panel: &m.network, Rows: m.modalRows(), Locale: m.locale, HideScrollbars: m.hideScrollbars,
 		Height: m.height, Shape: m.controlShape(), TUN: m.snapshot.TUN, Busy: m.busy,
 	}
 }

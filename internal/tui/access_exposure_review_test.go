@@ -78,6 +78,9 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 				openEditor := func() {
 					t.Helper()
 					var cmd tea.Cmd
+					if (tc.entry == network.ProxyAuthID || tc.entry == network.AccessRulesID) && !m.network.Open {
+						m = openLANEditor(t, m)
+					}
 					m, cmd = clickTarget(t, m, tc.entry)
 					m, _ = update(m, actionCmd(t, cmd)())
 					m = tc.edit(t, m)
@@ -142,7 +145,7 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 				proposal := m.network.Plan.Proposed
 				m, cmd := clickTarget(t, m, "ports.apply")
 				m, _ = update(m, actionCmd(t, cmd)())
-				if m.network.Open || !m.network.Applied || writes != 1 || saved != proposal {
+				if m.network.Open && m.network.Kind != "lan" || !m.network.Open && !m.network.Applied || writes != 1 || saved != proposal {
 					t.Fatal("explicit Apply did not write the reviewed change once")
 				}
 			})

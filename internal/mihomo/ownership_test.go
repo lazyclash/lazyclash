@@ -42,7 +42,7 @@ func TestBuildOwnershipFollowsTUNWithoutChangingDefaults(t *testing.T) {
 				if tun {
 					wantDNS, owner = true, EditSourceTUN
 				}
-				if dns["enable"] != wantDNS || cfg["ipv6"] != false || cfg["tcp-concurrent"] != false {
+				if dns["enable"] != wantDNS || cfg["ipv6"] != false || cfg["tcp-concurrent"] != nil {
 					t.Fatalf("unexpected settings or TUN values with TUN=%v", tun)
 				}
 				if report.Ownership["dns.enable"] != (FieldOwnership{tc.input, owner}) || report.Ownership["ipv6"].Effective != EditSourceSettings {
@@ -72,13 +72,13 @@ func TestBuildOwnershipUsesLastAuthoredLayerEvenForInvalidDrafts(t *testing.T) {
 		if (err != nil) != invalid {
 			t.Fatalf("invalid=%v: unexpected result: %v", invalid, err)
 		}
-		want := []string{"dns.listen", "ipv6", "profile.store-fake-ip", "secret", "tcp-concurrent", "tls.private-key"}
+		want := []string{"dns.listen", "ipv6", "secret", "tls.private-key"}
 		if !slices.Equal(report.Managed, want) {
 			t.Fatalf("managed paths %v, want %v", report.Managed, want)
 		}
 		for _, path := range want {
 			input := EditSourceGlobalOverlay
-			if path == "ipv6" || path == "profile.store-fake-ip" || path == "tcp-concurrent" {
+			if path == "ipv6" {
 				input = EditSourceOverlay
 			}
 			if report.Ownership[path] != (FieldOwnership{input, EditSourceSettings}) {
@@ -87,7 +87,7 @@ func TestBuildOwnershipUsesLastAuthoredLayerEvenForInvalidDrafts(t *testing.T) {
 		}
 		if !invalid {
 			cfg, err := decodeConfig(raw)
-			if err != nil || cfg["tcp-concurrent"] != false || cfg["ipv6"] != true || cfg["secret"] != opts.Secret {
+			if err != nil || cfg["tcp-concurrent"] != true || cfg["ipv6"] != true || cfg["secret"] != opts.Secret {
 				t.Fatalf("instance settings lost: %v", err)
 			}
 		}
@@ -173,4 +173,70 @@ func TestBuildOwnershipAppliesInstanceDNSBeforeTUNDefaults(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestAdvancedSettingsFollowYAMLLayers(t *testing.T) {
+	opts := buildOptions("mode: rule")
+	check := func(want map[string]any, fakeIP any) {
+		t.Helper()
+		raw, report, err := BuildWithReport(opts)
+		testutil.NoError(t, err)
+		if len(report.Managed) != 0 {
+			t.Fatalf("native overrides reported as managed: %v", report.Managed)
+		}
+		// Ordinary instance edits must not materialize or reset YAML-only fields.
+		general := DefaultGeneralSettings()
+		general.UnifiedDelay = "on"
+		edited, err := WithGeneralSettings(raw, general)
+		testutil.NoError(t, err)
+		for _, data := range [][]byte{raw, edited} {
+			cfg, err := decodeConfig(data)
+			testutil.NoError(t, err)
+			for _, key := range []string{"tcp-concurrent", "disable-keep-alive", "keep-alive-idle", "keep-alive-interval", "find-process-mode", "etag-support", "geodata-loader"} {
+				got, exists := cfg[key]
+				value, set := want[key]
+				if got != value || exists != set {
+					t.Errorf("%s = %v (present %t), want %v (present %t)", key, got, exists, value, set)
+				}
+			}
+			profile, _ := cfg["profile"].(map[string]any)
+			if profile["store-fake-ip"] != fakeIP || (fakeIP != nil && profile["store-selected"] != false) || (fakeIP == nil && cfg["profile"] != nil) {
+				t.Errorf("unexpected profile mapping: %v", profile)
+			}
+		}
+	}
+	check(nil, nil)
+	opts.Base = []byte(`tcp-concurrent: true
+disable-keep-alive: true
+keep-alive-idle: 42
+keep-alive-interval: 13
+find-process-mode: always
+etag-support: false
+geodata-loader: standard
+profile: {store-selected: false, store-fake-ip: true}
+`)
+	source := map[string]any{
+		"tcp-concurrent": true, "disable-keep-alive": true, "keep-alive-idle": 42, "keep-alive-interval": 13,
+		"find-process-mode": "always", "etag-support": false, "geodata-loader": "standard",
+	}
+	check(source, true)
+	opts.GlobalOverride = []byte(`tcp-concurrent: false
+disable-keep-alive: false
+keep-alive-idle: 0
+keep-alive-interval: 4
+find-process-mode: off
+etag-support: true
+geodata-loader: memconservative
+profile: {store-fake-ip: false}
+`)
+	global := map[string]any{
+		"tcp-concurrent": false, "disable-keep-alive": false, "keep-alive-idle": 0, "keep-alive-interval": 4,
+		"find-process-mode": "off", "etag-support": true, "geodata-loader": "memconservative",
+	}
+	check(global, false)
+	opts.Overrides = []byte("tcp-concurrent: true\nprofile: {store-fake-ip: true}\nkeep-alive-interval: 7\n")
+	global["tcp-concurrent"], global["keep-alive-interval"] = true, 7
+	check(global, true)
+	opts.GlobalOverride, opts.Overrides = nil, nil
+	check(source, true)
 }

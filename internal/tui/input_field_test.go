@@ -13,10 +13,43 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
+
+func TestGroupedInputsUseFrameSpacing(t *testing.T) {
+	profile := []string{"profile-create.name", "profile-create.description", "profile-create.source", "profile-create.user-agent", "profile-create.timeout"}
+	for _, tc := range []struct {
+		scenario string
+		fields   []string
+	}{
+		{"rename-form", profile},
+		{"create-name", profile},
+		{"website-address", []string{"websiteEditor.address", "websiteEditor.name"}},
+		{"advanced-agent", []string{string(prefs.SubscriptionUserAgent), string(prefs.SubscriptionTimeout)}},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			m, _, _ := inputFieldsScenario(t, tc.scenario, i18n.Chinese)
+			for _, size := range [][2]int{{120, 32}, {40, 36}} {
+				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				var nextY int
+				for i, id := range tc.fields {
+					field := findTarget(t, m, id)
+					if field.H != 3 {
+						t.Errorf("%v: %s frame height = %d, want 3", size, id, field.H)
+					}
+					if top := field.Y + min(0, field.InputLabel.Min.Y); i > 0 && top != nextY {
+						t.Errorf("%v: %s starts at row %d, want %d", size, id, top, nextY)
+					}
+					nextY = field.Y + field.H
+				}
+			}
+		})
+	}
+}
 
 func TestInputKeepsTextClearAndControlsIndependent(t *testing.T) {
 	for _, width := range []int{60, 40, 24, 12, 5, 1} {

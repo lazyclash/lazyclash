@@ -60,47 +60,63 @@ func NewClient(cfg Config, timeout time.Duration) (*http.Client, error) {
 	}}, nil
 }
 
-func envValue(names ...string) string {
+func envValue(names ...string) (name, value string) {
 	for _, name := range names {
 		if v := os.Getenv(name); v != "" {
-			return v
+			return name, v
 		}
 	}
-	return ""
+	return "", ""
 }
 
-// EnvironmentStatus reports whether an HTTPS GitHub request would use an
-// environment proxy. It never returns its URL or credentials.
-func EnvironmentStatus() (string, error) {
-	const endpoint = "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt"
-	req, _ := http.NewRequest(http.MethodGet, endpoint, nil)
-	proxy, err := environmentProxy()(req)
-	if err != nil {
-		return "", err
+func httpsProxyVariable() (name, value string) {
+	return envValue("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy")
+}
+
+// HasEnvironmentProxy keeps the method selectable even when the variable
+// needs correcting or GitHub is excluded by NO_PROXY.
+func HasEnvironmentProxy() bool {
+	name, _ := httpsProxyVariable()
+	return name != ""
+}
+
+// EnvironmentInfo is for the download dialog only. Address is the original
+// variable value, including credentials. Never persist it or log it.
+type EnvironmentInfo struct {
+	Source, Address string
+	Bypassed        bool
+}
+
+// EnvironmentStatus previews the route to github.com without making a request.
+func EnvironmentStatus() (EnvironmentInfo, error) {
+	name, raw := httpsProxyVariable()
+	if name == "" {
+		return EnvironmentInfo{}, nil
 	}
-	if proxy != nil {
-		return "configured", nil
+	skip, list := envValue("NO_PROXY", "no_proxy")
+	if bypass(&url.URL{Scheme: "https", Host: "github.com"}, list) {
+		return EnvironmentInfo{Source: skip, Bypassed: true}, nil
 	}
-	if envValue("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy") != "" {
-		return "bypassed", nil
+	if _, err := environmentProxyURL(raw); err != nil {
+		return EnvironmentInfo{Source: name}, err
 	}
-	return "missing", nil
+	return EnvironmentInfo{Source: name, Address: raw}, nil
 }
 
 // Each new client snapshots the environment. Unlike ProxyFromEnvironment, this
 // does not cache the first process-wide values or accidentally affect no-proxy.
 func environmentProxy() func(*http.Request) (*url.URL, error) {
-	httpProxy := envValue("HTTP_PROXY", "http_proxy")
-	httpsProxy := envValue("HTTPS_PROXY", "https_proxy")
-	allProxy := envValue("ALL_PROXY", "all_proxy")
-	noProxy := envValue("NO_PROXY", "no_proxy")
+	_, httpProxy := envValue("HTTP_PROXY", "http_proxy")
+	_, httpsProxy := httpsProxyVariable()
+	_, allProxy := envValue("ALL_PROXY", "all_proxy")
+	_, noProxy := envValue("NO_PROXY", "no_proxy")
 	cgi := os.Getenv("REQUEST_METHOD") != ""
 	return func(req *http.Request) (*url.URL, error) {
 		if bypass(req.URL, noProxy) {
 			return nil, nil
 		}
 		raw := allProxy
-		if req.URL.Scheme == "https" && httpsProxy != "" {
+		if req.URL.Scheme == "https" {
 			raw = httpsProxy
 		}
 		if req.URL.Scheme == "http" && httpProxy != "" {
@@ -109,19 +125,24 @@ func environmentProxy() func(*http.Request) (*url.URL, error) {
 			}
 			raw = httpProxy
 		}
-		if raw == "" {
-			return nil, nil
-		}
-		if !strings.Contains(raw, "://") {
-			raw = "http://" + raw
-		}
-		p, err := proxyURL(raw)
-		if err != nil {
-			return nil, diag.New("diagnostic.network.environmentProxy", "invalid environment proxy URL")
-		}
-		return p, nil
+		return environmentProxyURL(raw)
 	}
 }
+
+func environmentProxyURL(raw string) (*url.URL, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	p, err := proxyURL(raw)
+	if err != nil {
+		return nil, diag.New("diagnostic.network.environmentProxy", "invalid environment proxy URL")
+	}
+	return p, nil
+}
+
 func bypass(u *url.URL, list string) bool {
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	ip := net.ParseIP(host)

@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/proxy"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 )
 
 type fakeBackend struct {
@@ -203,6 +204,29 @@ func (f *fakeBackend) SaveBypassRules(_ context.Context, original, custom proxy.
 	f.snapshot.TerminalBypass.Custom = custom.For(proxy.TerminalBypass)
 	f.snapshot.SystemProxy.Bypass.Custom = custom.For(proxy.SystemBypass)
 	return nil
+}
+
+func (f *fakeBackend) ManageTerminalIntegration(ctx context.Context, shell string, action shellproxy.IntegrationAction) (app.TerminalIntegrationResult, error) {
+	if err := ctx.Err(); err != nil {
+		return app.TerminalIntegrationResult{}, err
+	}
+	s := &f.snapshot.TerminalProxy
+	if shell != s.Shell || !s.CanManage(action) {
+		return app.TerminalIntegrationResult{}, errors.New("unexpected integration action")
+	}
+	var id string
+	switch {
+	case action != shellproxy.RemoveIntegration:
+		s.Installed, s.Integration = true, "installed"
+		if !s.Loaded {
+			s.State, s.LoadCommand = "off", "source '/test/"+shell+".sh'"
+		}
+	case s.Loaded:
+		id, s.Integration, s.State = s.SessionID, "removing", "disabling"
+	default:
+		*s = shellproxy.Status{Shell: shell, State: "uninstalled", Integration: "uninstalled"}
+	}
+	return app.TerminalIntegrationResult{Status: *s, RemovalSession: id}, nil
 }
 
 func (f *fakeBackend) SaveTerminalDefault(ctx context.Context, original, enabled bool) error {
@@ -563,4 +587,8 @@ func (f *fakeBackend) UpgradeCore(ctx context.Context, check app.CoreUpdateCheck
 		return f.upgradeCore(ctx, check, cfg, progress)
 	}
 	return app.CoreUpgradeResult{InstalledVersion: check.LatestVersion, PreviousVersion: check.InstalledVersion}, ctx.Err()
+}
+
+func (f *fakeBackend) SaveOverrideEdit(ctx context.Context, edit app.OverrideEdit, confirmation *app.CoreRestartConfirmation) (*app.CoreRestartConfirmation, error) {
+	return nil, f.SaveProfileDocument(ctx, edit.Document, edit.Text)
 }

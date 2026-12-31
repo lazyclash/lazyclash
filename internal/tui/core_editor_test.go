@@ -36,7 +36,7 @@ func (f *fakeBackend) SaveCoreSettings(ctx context.Context, edit app.CoreSetting
 		f.snapshot.DNSOverride = *edit.DNS
 		return nil, nil
 	}
-	next, err := f.snapshot.CoreSettings.WithKeepAlive(*edit.KeepAlive)
+	next, err := f.snapshot.CoreSettings.WithGeoSchedule(*edit.Geo)
 	f.snapshot.CoreSettings = next
 	return nil, err
 }
@@ -75,7 +75,12 @@ func coreEditorModel(t *testing.T, id string, restart bool) (Model, *coreEditBac
 	m := ready(b.fakeBackend)
 	directionCleanup(t, &m)
 	m.backend = b
-	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Network, id, 160, 45
+	m.page, m.focus, m.width, m.height = "settings", id, 160, 45
+	if id == network.GeoScheduleID {
+		m.focus = settings.GeoManagerID
+		m = openTestGeoManager(t, m)
+		id = "geo.schedule"
+	}
 	m.layout()
 	m, _ = clickTarget(t, m, id)
 	if !m.network.Open || m.network.Focus != network.CoreEnabledID || m.busy {
@@ -101,25 +106,23 @@ func TestCtrlCNetworkDraftWarnings(t *testing.T) {
 			t.Errorf("%s/%s/%s: got %q, want %q", m.network.Kind, m.network.Step, m.network.Focus, got, hint)
 		}
 	}
-	t.Run("timers", func(t *testing.T) {
-		m, _ := coreEditorModel(t, network.KeepAliveID, true)
+	t.Run("schedule", func(t *testing.T) {
+		m, _ := coreEditorModel(t, network.GeoScheduleID, true)
 		check(t, m, ctrlCExitHint)
-		m.network.Field(network.IdleID).SetValue("0015")
-		m.network.Field(network.IntervalID).SetValue("")
-		check(t, m, ctrlCExitHint)
-		m.network.Field(network.IdleID).SetValue("0")
+		m, _ = update(m, key("enter"))
+		m.network.Field(network.GeoIntervalID).SetValue("0")
 		check(t, m, ctrlCDiscardHint)
-		if m.network.Problem != "" || m.network.Field(network.IdleID).Err != nil {
+		if m.network.Problem != "" || m.network.Field(network.GeoIntervalID).Err != nil {
 			t.Fatal("checking for a draft must not validate the form in place")
 		}
-		m.network.Field(network.IdleID).SetValue("17")
+		m.network.Field(network.GeoIntervalID).SetValue("17")
 		check(t, m, ctrlCDiscardHint)
 		m = submitCoreEdit(t, m, "ports.save")
 		check(t, m, ctrlCDiscardHint)
 		m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEscape))
 		check(t, m, ctrlCExitHint)
 	})
-	for _, id := range []string{network.KeepAliveID, network.DNSOverrideID} {
+	for _, id := range []string{network.GeoScheduleID, network.DNSOverrideID} {
 		t.Run(id, func(t *testing.T) {
 			m, b := coreEditorModel(t, id, true)
 			check(t, m, ctrlCExitHint)
@@ -157,7 +160,6 @@ func TestCtrlCNetworkDraftWarnings(t *testing.T) {
 			t.Fatal(err)
 		}
 		m.network = network.NewCoreEditor(network.DNSOverrideID, m.snapshot, m.locale)
-		m.activateNetwork("ports.dnsRoutes")
 		m.layout()
 		m, _ = clickTarget(t, m, "ports.dnsAdd")
 		check(t, m, ctrlCExitHint)
@@ -185,21 +187,16 @@ func TestCtrlCRespectsHiddenNetworkEdits(t *testing.T) {
 		{"upstreams", network.DNSOverrideID, network.NameserversID, "192.0.2.1", true},
 		{"mode", network.DNSOverrideID, network.ModePrefix, "fake-ip", true},
 		{"canceled route", network.DNSOverrideID, "ports.dnsAdd", "draft.example", false},
-		{"idle", network.KeepAliveID, network.IdleID, "17", true},
-		{"invalid interval", network.KeepAliveID, network.IntervalID, "0", true},
-		{"normalized interval", network.KeepAliveID, network.IntervalID, "0015", false},
-		{"blank idle", network.KeepAliveID, network.IdleID, "", false},
+		{"interval", network.GeoScheduleID, network.GeoIntervalID, "17", true},
+		{"invalid interval", network.GeoScheduleID, network.GeoIntervalID, "0", true},
+		{"normalized interval", network.GeoScheduleID, network.GeoIntervalID, "0024", false},
+		{"blank interval", network.GeoScheduleID, network.GeoIntervalID, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, b := coreEditorModel(t, tc.kind, false)
-			if tc.kind == network.KeepAliveID {
-				m.snapshot.CoreSettings.DisableKeepAlive = "on"
-				b.snapshot = m.snapshot
-				m.network = network.NewCoreEditor(tc.kind, m.snapshot, m.locale)
-				m.layout()
-			}
+			initial := m.network.Core.Enabled
 			m, _ = update(m, key("enter"), key("enter"))
-			if m.network.Core.Enabled || assertCtrlCOnlyWarns(t, m).ctrlQuit.hint != ctrlCExitHint {
+			if m.network.Core.Enabled != initial || assertCtrlCOnlyWarns(t, m).ctrlQuit.hint != ctrlCExitHint {
 				t.Fatal("toggling an untouched switch created a draft")
 			}
 			m, _ = update(m, key("enter"))
@@ -210,10 +207,8 @@ func TestCtrlCRespectsHiddenNetworkEdits(t *testing.T) {
 			case network.ModePrefix:
 				m, _ = clickTarget(t, m, tc.field+tc.value)
 			case "ports.dnsAdd":
-				m, _ = clickTarget(t, m, "ports.dnsRoutes")
 				m, _ = clickTarget(t, m, tc.field)
 				m, _ = update(m, paste(tc.value), special(tea.KeyEscape))
-				m, _ = clickTarget(t, m, "ports.dnsBasic")
 			default:
 				m.network.Field(tc.field).SetValue(tc.value)
 			}
@@ -243,6 +238,13 @@ func TestCtrlCRespectsHiddenNetworkEdits(t *testing.T) {
 				}
 			}
 			m, _ = clickTarget(t, m, network.CoreEnabledID)
+			if tc.kind == network.DNSOverrideID && tc.edited {
+				m = submitCoreEdit(t, m, "ports.save")
+				if m.network.Open || b.commits != 1 || m.snapshot.DNSOverride.Enabled || m.ctrlCHasDraft() {
+					t.Fatal("saving a preset applied it or left a draft")
+				}
+				return
+			}
 			m, _ = clickTarget(t, m, "ports.save")
 			if m.busy || m.network.Open || b.requests != 0 || m.ctrlCHasDraft() {
 				t.Fatal("saving while disabled must close without applying the hidden inputs")
@@ -251,28 +253,25 @@ func TestCtrlCRespectsHiddenNetworkEdits(t *testing.T) {
 	}
 }
 
-func TestKeepAliveRestartReviewFromSettings(t *testing.T) {
-	m, b := coreEditorModel(t, network.KeepAliveID, true)
-	if !slices.Equal(m.network.Controls, []string{network.CoreEnabledID, network.IdleID, network.IntervalID, "ports.cancel", "ports.save"}) {
+func TestGeoScheduleRestartReviewFromSettings(t *testing.T) {
+	m, b := coreEditorModel(t, network.GeoScheduleID, true)
+	m, _ = update(m, key("enter"))
+	if !slices.Equal(m.network.Controls, []string{network.CoreEnabledID, network.GeoIntervalID, "ports.cancel", "ports.save"}) {
 		t.Fatalf("unexpected keyboard order: %v", m.network.Controls)
 	}
-	for _, v := range []string{"3", "11"} {
-		m, _ = update(m, special(tea.KeyTab))
-		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-		m, _ = update(m, tea.PasteMsg{Content: v})
-	}
+	m, _ = update(m, special(tea.KeyTab), tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}, paste("11"))
 	m = submitCoreEdit(t, m, "ports.save")
 	if m.busy || !m.network.Open || m.network.Step != "review" || m.network.Focus != "ports.back" || b.commits != 0 {
 		t.Fatal("restart did not wait for explicit confirmation")
 	}
-	for _, want := range []string{m.tr("settings.keepAliveRestartTitle"), m.tr("settings.seconds", "3"), m.tr("settings.seconds", "11"), m.tr("ports.restart_warning"), m.tr("ports.apply_restart")} {
+	for _, want := range []string{m.tr(network.GeoScheduleID), m.tr("settings.hours", "11"), m.tr("ports.restart_warning"), m.tr("ports.apply_restart")} {
 		if !strings.Contains(ansi.Strip(m.screen), want) {
 			t.Fatalf("confirmation lacks %q", want)
 		}
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.network.Step != "edit" || m.network.Field(network.IdleID).Value() != "3" || m.network.Field(network.IntervalID).Value() != "11" || b.commits != 0 {
-		t.Fatal("return to edit did not preserve timers")
+	if m.network.Step != "edit" || m.network.Field(network.GeoIntervalID).Value() != "11" || b.commits != 0 {
+		t.Fatal("return to edit did not preserve interval")
 	}
 	m = submitCoreEdit(t, m, "ports.save")
 	m, _ = update(m, special(tea.KeyEscape))
@@ -281,46 +280,89 @@ func TestKeepAliveRestartReviewFromSettings(t *testing.T) {
 	}
 	m = submitCoreEdit(t, m, "ports.save")
 	m = submitCoreEdit(t, m, "ports.apply")
-	if m.busy || m.network.Open || m.focus != network.KeepAliveID || b.commits != 1 || m.snapshot.CoreSettings.KeepAlive() != (mihomo.KeepAliveSettings{Enabled: true, Idle: "3", Interval: "11"}) {
-		t.Fatal("core settings were not committed together once")
+	if m.busy || m.network.Open || m.form != geoForm || m.geo.focus != "geo.schedule" || b.commits != 1 || m.snapshot.CoreSettings.GeoSchedule() != (mihomo.GeoSchedule{Enabled: true, Interval: "11"}) {
+		t.Fatal("schedule was not committed together once")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.form != "" || m.focus != settings.GeoManagerID {
+		t.Fatal("manager did not return to GEO data")
 	}
 }
 
-func TestKeepAliveDisabledAndEmptyFieldsPreserveTimers(t *testing.T) {
-	m, b := coreEditorModel(t, network.KeepAliveID, false)
-	m.network.Field(network.IdleID).SetValue("17")
+func TestGeoSchedulePreservesInterval(t *testing.T) {
+	m, b := coreEditorModel(t, network.GeoScheduleID, false)
 	m, _ = update(m, key(" "))
-	if m.network.Field(network.IdleID) != nil || hasAction(m.targets, network.IntervalID) || !strings.Contains(ansi.Strip(m.screen), m.tr("settings.seconds", "15")) {
-		t.Fatal("disabled fields are not read-only saved timers")
+	m.network.Field(network.GeoIntervalID).SetValue("17")
+	m, _ = update(m, key(" "))
+	if hasAction(m.targets, network.GeoIntervalID) || !strings.Contains(ansi.Strip(m.screen), m.tr("settings.hours", "24")) {
+		t.Fatal("disabled interval did not show the saved value")
 	}
 	m, _ = update(m, key(" "))
-	if m.network.Field(network.IdleID).Value() != "17" {
+	if m.network.Field(network.GeoIntervalID).Value() != "17" {
 		t.Fatal("temporarily disabling the switch lost the draft")
 	}
-	m.network.Field(network.IdleID).SetValue("")
-	m.network.Field(network.IntervalID).SetValue("0")
-	m, _ = clickTarget(t, m, "ports.save")
-	if m.network.Focus != network.IntervalID || m.network.Problem == "" || m.busy || b.requests != 0 {
-		t.Fatal("invalid interval submitted")
+	for _, invalid := range []string{"", "0", "-1", "99999999"} {
+		m.network.Field(network.GeoIntervalID).SetValue(invalid)
+		m, _ = clickTarget(t, m, "ports.save")
+		if m.network.Focus != network.GeoIntervalID || m.network.Problem == "" || m.busy || b.requests != 0 {
+			t.Fatal("invalid interval submitted")
+		}
 	}
-	m.network.Field(network.IntervalID).SetValue("009")
+	m.network.Field(network.GeoIntervalID).SetValue("009")
 	m = submitCoreEdit(t, m, "ports.save")
-	if m.network.Open || m.snapshot.CoreSettings.KeepAliveIdle != "15" || m.snapshot.CoreSettings.KeepAliveInterval != "9" || b.commits != 1 {
-		t.Fatal("blank idle timer was not preserved")
+	if m.network.Open || m.snapshot.CoreSettings.GeoUpdateInterval != "9" || b.commits != 1 {
+		t.Fatal("interval was not normalized")
 	}
 	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyEnter))
 	m = submitCoreEdit(t, m, "ports.save")
-	if m.snapshot.CoreSettings.DisableKeepAlive != "on" || m.snapshot.CoreSettings.KeepAliveInterval != "9" || b.commits != 2 {
-		t.Fatal("disable did not preserve timer values")
+	if m.snapshot.CoreSettings.GeoAutoUpdate != "off" || m.snapshot.CoreSettings.GeoUpdateInterval != "9" || b.commits != 2 {
+		t.Fatal("disable did not preserve the interval")
+	}
+}
+
+func TestDNSOverrideTogglePreviewsBeforeSaving(t *testing.T) {
+	const toggle = settings.DNSOverrideToggleID
+	m, b := coreEditorModel(t, network.DNSOverrideID, false)
+	m, _ = update(m, special(tea.KeyEscape))
+	saved := mihomo.DNSOverride{EnhancedMode: "redir-host", Nameservers: "192.0.2.53", IPv6: "off"}
+	m.snapshot.DNSOverride, b.snapshot.DNSOverride = saved, saved
+	m.layout()
+	for _, on := range []bool{true, false} {
+		m, _ = clickTarget(t, m, network.DNSOverrideID)
+		if !m.network.Open || m.network.Core.DNS != saved || !m.network.Core.Enabled || m.network.Changed() {
+			t.Fatal("the gear should open the saved DNS override unchanged")
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		before := b.requests
+		m, _ = clickTarget(t, m, toggle)
+		preview := saved
+		preview.Enabled = on
+		if !m.network.Open || m.network.Kind != network.DNSOverrideID || m.network.Focus != network.CoreEnabledID ||
+			!m.network.Core.Enabled || !m.network.Changed() || m.network.Core.DNS != preview || !hasAction(m.targets, network.NameserversID) {
+			t.Fatalf("expected a populated DNS draft with enabled=%t", on)
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		if m.network.Open || m.focus != toggle || b.requests != before || m.snapshot.DNSOverride != saved {
+			t.Fatal("cancelling the toggle changed DNS or lost focus")
+		}
+		m, _ = update(m, special(tea.KeySpace))
+		if !m.network.Open || m.network.Core.DNS.Enabled != on || b.requests != before {
+			t.Fatal("Space should preview the change without saving")
+		}
+		m = submitCoreEdit(t, m, "ports.save")
+		saved.Enabled = on
+		if m.network.Open || m.focus != toggle || b.commits != before+1 || m.snapshot.DNSOverride != saved {
+			t.Fatal("saving should only update the DNS switch and return focus to it")
+		}
 	}
 }
 
 func TestDNSOverrideEditor(t *testing.T) {
 	m, b := coreEditorModel(t, network.DNSOverrideID, false)
-	if hasAction(m.targets, network.NameserversID) || hasAction(m.targets, network.ModePrefix+"fake-ip") {
-		t.Fatal("disabled settings exposed controls")
+	if !hasAction(m.targets, network.NameserversID) || !hasAction(m.targets, network.ModePrefix+"fake-ip") {
+		t.Fatal("the inactive preset must be editable")
 	}
-	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyTab), special(tea.KeyRight))
+	m, _ = update(m, special(tea.KeyTab), special(tea.KeyRight))
 	if m.network.Focus != network.ModePrefix+"fake-ip" || m.network.Core.DNS.EnhancedMode != "" {
 		t.Fatal("arrow selected instead of moving focus")
 	}
@@ -352,14 +394,14 @@ func TestDNSOverrideEditor(t *testing.T) {
 	}
 	b.reject = nil
 	m = submitCoreEdit(t, m, "ports.save")
-	want := mihomo.DNSOverride{Enabled: true, EnhancedMode: "fake-ip", IPv6: "off", Nameservers: servers}
+	want := mihomo.DNSOverride{EnhancedMode: "fake-ip", IPv6: "off", Nameservers: servers}
 	if m.network.Open || m.focus != network.DNSOverrideID || b.commits != 1 || m.snapshot.DNSOverride != want || strings.Contains(m.screen, "dns.example") {
-		t.Fatal("DNS save did not return to its summary")
+		t.Fatal("DNS save did not return to its gear")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = clickTarget(t, m, network.CoreEnabledID)
 	m = submitCoreEdit(t, m, "ports.save")
-	want.Enabled = false
+	want.DisableDNS = true
 	if m.snapshot.DNSOverride != want || b.commits != 2 {
 		t.Fatal("disabling DNS lost the saved fields")
 	}
@@ -375,7 +417,8 @@ func TestDNSOverrideEditor(t *testing.T) {
 
 func TestDNSOverrideReviewRequiresExplicitConfirmation(t *testing.T) {
 	m, b := coreEditorModel(t, network.DNSOverrideID, true)
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = clickTarget(t, m, settings.DNSOverrideToggleID)
 	m.network.Textarea(network.NameserversID).SetValue("https://example.invalid/private-path")
 	m = submitCoreEdit(t, m, "ports.save")
 	if m.network.Step != "review" || m.network.Focus != "ports.back" || strings.Contains(m.screen, "private-path") || b.commits != 0 {
@@ -408,7 +451,6 @@ func TestDNSOverrideReviewClearedAdvancedServers(t *testing.T) {
 			m.network = network.NewCoreEditor(network.DNSOverrideID, m.snapshot, m.locale)
 			m.width, m.height = 40, 24
 			m.layout()
-			m, _ = clickTarget(t, m, "ports.dnsAdvanced")
 			m.network.Textarea("ports.dnsBootstrap").SetValue("")
 			m.network.Textarea("ports.dnsProxy").SetValue("")
 			m = submitCoreEdit(t, m, "ports.save")

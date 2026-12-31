@@ -199,7 +199,7 @@ func (r *snapshotObservation) apply(a *App, out *Snapshot) {
 		case cfg.TUN && !r.routed:
 			out.TUNDiagnostic = diag.New("diagnostic.snapshot.tunMissing", "Mihomo has opened TUN but its routes are inactive.")
 		case actual != out.TUN:
-			out.TUNDiagnostic = diag.New("diagnostic.snapshot.tunMismatch", "Running TUN differs from the saved switch. Review TUN settings.")
+			out.TUNDiagnostic = diag.New("diagnostic.snapshot.tunMismatch", "TUN status differs from the configured state. Review TUN settings.")
 		}
 	}
 	if out.TUNDiagnostic != nil {

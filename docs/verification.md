@@ -98,7 +98,15 @@ python3 scripts/overview-pty.py --lang zh-Hans --profile truecolor --scenario ru
 
 用 `python3 scripts/overview-pty.py --scenario desktop` 检查概览「代理设置」的整行悬停高亮。脚本在 160×45 下依次指向名称、齿轮、状态文字、开关和行内空白，核对控件配色与点击范围，并检查移出卡片后底色是否恢复。
 
-用 `python3 scripts/overview-pty.py --scenario start-limit --profile truecolor` 在 239×54、80×24 和 160×45 检查 systemd 启动限频提示。脚本在 160×45 点击「重试」，模拟启动被拒，检查错误通知约 8 秒后消失，内核状态卡仍保留限频原因。再次重试成功后，成功通知保留约 3 秒。改用 `--scenario tun-notices` 可在 160×45 验证首次 TUN 授权提示由切换结果替换，启用和关闭成功通知各保留约 3 秒。该场景还会以 160×45、120×32 和 80×24 打开原生 TUN 设置，检查字段来源、协议栈选择和恢复跟随。该场景使用模拟授权，不执行 sudo 或修改路由。
+用 `python3 scripts/overview-pty.py --scenario start-limit --profile truecolor` 在 239×54、80×24 和 160×45 检查 systemd 启动限频提示。脚本在 160×45 点击「重试」，模拟启动被拒，检查错误通知约 8 秒后消失，内核状态卡仍保留限频原因。再次重试成功后，成功通知保留约 3 秒。
+
+用 `./scripts/project-go test ./internal/tui -run '^TestTUNSettings(Gears|Fallback)'` 验证概览和设置页的齿轮在首帧显示全部十项参数。缺少当前配置的参数时，检查补读在 150 毫秒后才显示提示，取消或读取完成后迟到的提示不影响编辑。配置已更换时，旧结果应失效，重试会打开新配置。
+
+用 `python3 scripts/overview-pty.py --scenario tun-notices --profile truecolor` 可在 160×45 验证首次 TUN 授权提示由切换结果替换，启用和关闭成功通知各保留约 3 秒。该场景还会以 160×45、120×32 和 80×24 打开虚拟网卡设置，检查默认占位提示、用 `F1` 和悬停图标查看说明、协议栈与系统 DNS 分段选择（保留 `mips`、`native` 等原值，`auto` 表示省略 `dns-mode`）、开关、列表粘贴与自适应高度、变更审阅和恢复默认设置。确认「授权并开启」和顶部开关都进入整机确认，直接按 Enter 取消后保留草稿。该场景使用模拟授权，不执行 sudo 或修改路由。
+
+验证虚拟网卡默认值时，分别检查订阅原文、生成的 YAML 和 Mihomo 的 `GET /configs`。原文保持不变，生成的 YAML 只包含明确保存的受管字段，内核回读则可能补齐默认值。只改 MTU 后应保留高级覆写，其余九项均省略。再确认显式保存的 `false` 和 `[]` 能跨开关保留。在界面选择「恢复默认设置」并确认保存后，等待保存结束再读取当前配置，十项及两个旧网段别名都应省略，开关、授权和高级覆写保持不变。
+
+`proxies-pty.py` 和 `proxy-providers-pty.py` 在模拟终端中应答同步输出状态查询（DECRQM），让程序按真实终端的刷新顺序处理鼠标点击。两个脚本在中文界面按「规则」「全局」「直连」定位路由模式，在英文界面按 `rule`、`global`、`direct` 定位。
 
 「站点延迟」的四个场景覆盖默认四站的两行两列布局、闪电按钮的悬停与聚焦提示、单站和批量测试、超时与失败、增删改、拖动排序和「全部站点」列表。另用 `ip-route` 检查切换路由后，出口地址、归属地、风险系数和 IP 类型都来自最新一次查询。120×32 下悬停可查看完整归属地和被截短的英文 IP 类型，提示需避开地址。80×24 和 40×16 下检查长 IPv6 分别分成两行和三行，归属地保留州名。默认检查中英文、真彩、256 色和无色终端，使用内存后端模拟响应。结果截图包含 160×45、120×32、80×24 和 40×16。
 
@@ -139,7 +147,9 @@ LAZYCLASH_PROXIES_PTY_REPORT="$dir/proxies.json" LAZYCLASH_PROXIES_PTY_LANGUAGE=
   "$dir/tui.test" -test.run '^TestProxiesPTYFixture$' -test.count=1
 ```
 
-在 120×32 下查看概览的「路由模式」，在 160×40 下按 `2` 查看代理页顶部。用支持 iTerm2 图形协议的 WezTerm 或 Kitty 检查选中胶囊四周的蓝灰细边。切换三种模式、移动键盘焦点和悬停时，标签应始终居中，选中块与悬停块可同时显示。用支持半圆字形的纯文字终端检查上下细边。缩至 80×24 检查概览中紧邻路径的分段器退回单行，路径仍完整可见。用 `NO_COLOR=1` 复测选中和焦点标记。
+在 120×32 下查看概览的「路由模式」，在 160×40 下按 `2` 查看代理页顶部。用支持 iTerm2 图形协议的 WezTerm 或 Kitty 检查选中胶囊四周的蓝灰细边。切换三种模式、移动键盘焦点和悬停时，标签应始终居中，选中块与悬停块可同时显示。
+
+在 Termius 等使用半圆字形的终端中，分别用深浅主题检查「规则」和「直连」被选中时的两端。宽屏下整组宽 36 格，左右各留一格。上下细边仅在两端对称渐变，段与段之间不应出现色差。点击上下细边不应切换模式。缩至 80×24 检查概览中紧邻路径的分段器退回单行，路径仍完整可见。用 `NO_COLOR=1` 复测选中和焦点标记。
 
 在 160×40 下按 `2`、`Home`、`Enter` 展开代理组。分别在开启和关闭 Kitty 图形时检查卡片。每排连同排间距共占四行，上下内边距各半行，选中竖条宽半列，两端与卡片齐平。同时支持 OSC 66 宽度和缩放时，两行文字之间和相邻卡片之间各留半行。只支持宽度或未收到有效回复时，文字相邻，卡片之间留一行。切换选中项或图形能力时，文字和点击位置应保持不变。
 
@@ -165,7 +175,7 @@ LAZYCLASH_INSTALL_PTY_REPORT="$report" LAZYCLASH_INSTALL_PTY_LANGUAGE=zh-Hans \
 - 加上 `--tui-binary` 后，会在 160×45 的概览夹具中检查 Kitty 上传的 PNG 尺寸、透明通道和图像占位符，确认只有自动模式发送矢量图标。图标可能先于第一条流量样本显示，因此从启动累计到首张图表所在帧结束。后续按帧比较稀疏更新时的图表上传像素数。打开「添加订阅」弹窗后，模拟字号变化，将字符格从 12×24 像素改为 11×23 像素，窗口改为 145×42 格。检查弹窗背后的压暗图标和关闭后恢复的图标均按新尺寸绘制。模拟 Kitty 图形探测超时后，确认程序只补发一次半圆字形查询，并在缺字时绘制像素开关。实际合成效果需在原生终端检查。
 - 在 80×24 下确认猫咪与 [README](images/logo.svg) 一致，点击猫和日月，检查爱心和昼夜过渡。放大到 160×49 后再点击，检查触发位置。切出窗口后应停止动画写入，切回后只能有一个动画计时器。用 tmux 复测半块字符画，用无色模式复测线条猫。
 - 在 160×49 下对照深浅主题，切换侧栏首项和末项。选中行左端平直，右端与正文相连，上下两处圆角随选中项移动。缩到 120×24 检查圆角和半行底色是否对齐，缩到 120×9 检查侧栏滚动条是否完整。用键盘和鼠标分别切页，确认焦点和点击位置不变。
-- 在 160×49 下按 `a` 打开添加订阅弹窗，确认侧栏圆角、曲线、开关和进度条随背景压暗。进入设置，用鼠标切换「内核配置」页签并快速反向切换，检查选中线、焦点和点击位置。缩到 80×24 后在概览定位流量图，打开抽屉，确认抽屉选区保留右边框，露出的图表保持原来的比例。用 `LAZYCLASH_REDUCE_MOTION=1` 复测即时切换和「关于」页静止状态。
+- 在 160×49 下按 `a` 打开添加订阅弹窗，确认侧栏圆角、曲线、开关和进度条随背景压暗。在「设置 → 内核配置」中点击「DNS 覆写」右侧开关，检查顶部的应用提示，取消后确认原状态不变。点齿轮进入「DNS 覆写」，滚动到域名分流，点击标题栏右上角的「YAML」，再按 `F2` 返回可视化，检查字段、焦点和按钮位置。缩到 80×24 后在概览定位流量图，打开抽屉，确认抽屉选区保留右边框，露出的图表保持原来的比例。用 `LAZYCLASH_REDUCE_MOTION=1` 复测即时切换和「关于」页静止状态。
 - 安装夹具在 126×35 下应显示两张卡片。按 Enter 开始模拟下载，进度停在 60% 时截图，检查进度条、速度曲线和剩余留白。按 Esc 取消。重新运行时换用新的报告名。
 - `./scripts/project-go test ./internal/tui/... -run 'Test(Graphic|Icon|GridEdge|Kitty|SSHStartup|About|TrafficImage|Raster|ImageTiles|InstallChart|ScrollbarImage|Animation|PanelPieces|NavigationCorner|Meter|Plot|Spinner|.*Transition|.*Backdrop|.*Motion|MirrorGuide)'` 覆盖图形位置、裁剪、动画快照、采样间断和协议降级。PTY 脚本的文字截图只能验证文字层，图形外观需要原生终端截图。
 
@@ -195,7 +205,7 @@ python3 scripts/onboarding-pty.py --binary .test-artifacts/onboarding/tui.test -
   --scenario phases --scenario resume --scenario import --scenario start-retry
 ```
 
-跨页改动可用以下脚本回放中英文操作。它们使用内存后端和真实伪终端。`empty-states-pty.py` 在 40×16、80×24 检查代理、连接、规则、日志的空状态及操作计数。`rules-pty.py` 覆盖从规则跳到代理再返回。`settings-pty.py --tabs-only` 覆盖分区跳转和页签位置。
+跨页改动可用以下脚本回放中英文操作。它们使用内存后端和真实伪终端。`empty-states-pty.py` 在 40×16、80×24 检查代理、连接、规则、日志的空状态及操作计数。`rules-pty.py` 覆盖从规则跳到代理再返回。`settings-pty.py --core-only` 覆盖分区跳转、九项内核配置的顺序和全局覆写入口。
 
 `input-fields-pty.py` 检查输入框在 160×45、80×24、60×20、40×16 下的光标位置、清空按钮与草稿保留。在初始窗口按下中文字符的第二格并拖动，光标应停在该字符前。右键单击后仍能直接左键定位，鼠标上报保持开启。修改混合端口后，按一次 Ctrl+C 应提示再次按键将放弃改动并退出。这些输入操作都不应发出 OSC 52 剪贴板请求。
 
@@ -205,9 +215,13 @@ python3 scripts/onboarding-pty.py --binary .test-artifacts/onboarding/tui.test -
 python3 scripts/input-fields-pty.py --scenario website-address --scenario advanced-agent --scenario editor-command
 ```
 
+`settings-pty.py --download-only` 用虚构的代理账号和密码检查「环境变量代理」。在 160×45、80×24、40×24 和 40×16 下核对完整地址和变量名，确认切换标签后地址消失。测试还覆盖镜像预览、模拟连接测试、保存和取消。分享真实终端截图前，请检查是否包含代理凭据。
+
+`settings-pty.py --modals-only` 和 `--bind-only` 检查代理端口、用户验证、HTTP(S) 监听、允许局域网及来源 IP 限制。回放核对所有终端输出和读取次数，确认已有快照时不再读取整套监听设置，快速打开时看不到加载窗口。用户验证和 HTTP(S) 监听仍按需读取凭据。单测另用模拟时钟验证 150 毫秒后的进度提示、取消与过期结果，并检查异步地址列表不会覆盖手动输入。
+
 `settings-pty.py --ports-only` 检查代理端口的分组和对齐、随机选号、开关悬停、停用后的端口保留、键盘焦点及保存。连续点击随机图标时，输入框、下一行和底部按钮应保持原位。测试仅短暂探测本机端口，使用内存后端。
 
-`settings-pty.py --dns-only` 在中英文 40×24、80×24、120×36 和 160×45 终端中检查域名分流、标签切换、查询返回、草稿保留、保存和恢复。模拟解析器分别覆盖「未查询」和「结果未采用」。后者仍显示系统解析结果，终端原始输出中不可出现已失效的 Mihomo 地址和耗时。测试还会检查带凭据上游的主机名和参数未出现在列表或终端输出中。
+`settings-pty.py --dns-only` 在中英文 40×24、80×24、120×36 和 160×45 终端中检查单页滚动、可视化与 YAML 双向编辑、域名分流、查询返回、草稿保留、保存和恢复。关闭覆写后仍可保存预设，内层「启用 DNS」不影响外层开关。模拟解析器分别覆盖「未查询」和「结果未采用」。后者仍显示系统解析结果，终端原始输出中不可出现已失效的 Mihomo 地址和耗时。测试还会检查带凭据上游的主机名和参数未出现在列表或终端输出中。
 
 `settings-pty.py --ipv6-only` 模拟运行中的双栈虚拟网卡，后端报告修改 IPv6 需要重启。在 160×45、80×24、40×24 检查断连提示、默认返回编辑和明确确认只保存一次。单独修改全局 IPv6 时的热加载由真实内核验收覆盖。
 
@@ -221,7 +235,9 @@ python3 scripts/input-fields-pty.py --scenario website-address --scenario advanc
 python3 scripts/empty-states-pty.py --profile truecolor
 python3 scripts/sidebar-status-pty.py --profile truecolor
 python3 scripts/rules-pty.py --profile truecolor
-python3 scripts/settings-pty.py --profile truecolor --tabs-only
+python3 scripts/settings-pty.py --download-only
+python3 scripts/settings-pty.py --profile truecolor --core-only
+python3 scripts/settings-pty.py --profile truecolor --geo-only
 python3 scripts/settings-pty.py --ports-only
 python3 scripts/settings-pty.py --dns-only
 python3 scripts/settings-pty.py --ipv6-only
@@ -457,7 +473,7 @@ LAZYCLASH_TEST_SYSTEMD=1 LAZYCLASH_TEST_SYSTEMD_UPTIME=1 \
 
 ```sh
 ./scripts/e2e.sh "$VM"
-# 使用环境代理时运行
+# 使用环境变量代理时运行
 ./scripts/e2e.sh "$VM" --download-method environment
 ```
 
@@ -479,12 +495,15 @@ python3 scripts/core-toggle-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHO
 
 用 `--scenario terminal-settings` 检查终端设置和新终端默认偏好的帮助。120×32 和 80×24 下，Shell、代理状态和代理地址之间各留一行空白。40×16 下三项紧凑排列，「代理环境变量」保留全称，宽度不足时格式选择框和复制图标一起在下一行靠右显示。悬停复制图标应只显示「复制」，此时按一次 `?` 应展开详细说明。用键盘取消选择，再用鼠标切换到 Fish，核对识别到的 Shell 仍为 Bash。检查 OSC 52 只在主动复制时发送，命令不含绕过变量。
 
+用 `--scenario terminal-integration` 检查「Shell 集成」一行在不同宽度下的状态、按钮和键盘焦点，确认移除时直接按 Enter 会返回设置。真实内核用例 `--integration-management` 依次在 Bash、Zsh 和 Fish 里安装、更新、修复和移除，检查启动文件的个人内容、其他 Shell 的集成、环境变量和内核进程。
+
 用 `--scenario temporary-bash --scenario manual-dash --scenario manual-nu --scenario manual-credentials` 检查临时 Bash 选项、手动配置入口和复制凭据时的账号选择与取消。内核重启或热加载后，完整快照核验前应禁用复制环境变量，手动关闭命令仍可用。真实内核用例 `--temporary-bash` 从 Dash 打开临时 Bash，验证启停、HTTP 和 SOCKS 访问、启用验证后的同步、退出后原环境和启动文件保持不变。
 
 `--cli` 在交互式 Bash、Zsh 和 Fish 中验证按需启动、重复开关、跨会话隔离、显式关闭清除继承和手改的地址、恢复未手改的绕过列表和 `off --stop`。用本机 HTTP 请求保持一条活跃连接，验证停核会给出断连提醒，空闲和重复停核时静默。它还会检查非交互调用不会启停服务，并通过本地 HTTP 服务检查用户验证和端口设置。这个场景也适用于没有 systemd 的 Alpine 测试机，会使用临时配置目录并检查内置监护进程拒绝开机自启。
 
 ```sh
 python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO" --cli
+python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO" --integration-management
 python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO" --temporary-bash
 ```
 
@@ -498,10 +517,11 @@ python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO
 
 「允许局域网」用例从设置弹窗保存，在 VM 内用 `ss` 核对 Mihomo 的 TCP 和 UDP 监听，并通过 OrbStack 的 `mac curl` 从 macOS 宿主机请求 VM 内的回环 HTTP 服务。开启并绑定虚拟机网卡后应返回 HTTP 200，关闭后仅回环可用。用例同时开启所有接口并补齐临时实例缺失的 GeoSite 数据，以触发需要重启的保存。选择「返回编辑」后进程继续运行，确认「应用并重启」后，用户服务日志应只新增一次停止和一次启动，且 PID 随之变化。
 
-同一套件还会在独立的普通用户实例中通过设置页验证四种恢复行为。
+同一套件还会在独立的普通用户实例中通过设置页验证五种恢复行为。
 
-- **DNS 覆写**使用两个回环 UDP 上游和三个不同域名。经私有 Unix 套接字查询，验证开启前由订阅上游应答、开启后由实例上游应答。重新打开客户端，确认能读取已保存的覆写，关闭后恢复订阅上游。关闭时只显示保存的上游地址数量。重新开启草稿后应能看到原地址，按 Esc 放弃后仍显示继承。三次查询的服务 PID 保持一致，设置页摘要和状态 JSON 不显示覆写地址。
-- **TCP Keep Alive**关闭后，新建 SOCKS 连接的服务端没有保活计时器。重新开启后，从 Linux TCP 表读取首次探测前的 3 秒和发送探测后重新计时的 11 秒。
+- **DNS 覆写**使用两个回环 UDP 上游和三个不同域名。经私有 Unix 套接字查询，验证开启前由订阅上游应答、开启后由实例上游应答。重新打开客户端，确认能读取已保存的覆写，关闭后恢复订阅上游。覆写关闭时点齿轮，应能看到并编辑原地址，按 Esc 返回后主列表开关仍关闭。三次查询的服务 PID 保持一致，设置页摘要和状态 JSON 不显示覆写地址。
+- **TCP Keep Alive** 通过「内核配置 → 全局覆写」编辑 YAML。确认需要重启时按 Enter 返回草稿，核对文件与进程不变，再明确确认。关闭后，新建 SOCKS 连接的服务端没有保活计时器。重新开启后，从 Linux TCP 表读取首次探测前的 3 秒和发送探测后重新计时的 11 秒。
+- **GEO 自动更新**在管理窗口启用并设置 52 小时间隔，验证内核 PID 不变、计划等待下次启动。再次停用后间隔保留，待生效提示清除，YAML 指定的 TCP 保活计时器继续生效。
 - **外部控制**停用时，HTTP 和 HTTPS 均拒绝连接，私有 Unix 套接字仍可管理内核。重新开启后，测试使用 VM 内 `openssl` 生成的临时证书验证 TLS，并检查原 API 密钥、CORS 私有网络响应头和自定义 DoH 路径返回的本地 DNS 记录。普通用户实例在内核停止时验证保存的非零路由标记，运行时使用标记 0。
 - **免验证网段**配置为 `127.0.0.2/32`。删除最后一个账号后，两个测试来源都可匿名访问。添加新账号后，该网段仍可匿名访问，另一个来源匿名请求返回 HTTP 407，使用新账号返回 HTTP 200。
 
@@ -510,6 +530,8 @@ python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO
 ```sh
 python3 scripts/configuration-e2e.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIHOMO"
 ```
+
+在独立的 Linux 测试实例中按服务名核对 `__service watch-tun` 进程。仅授权但 TUN 关闭时应为 0，重启服务或切网后仍为 0。热开启或启动时恢复 TUN 成功后应为 1，重复开启、修改 MTU 和自动切换地址族时监听 PID 保持不变。关闭 TUN 后检查进程退出，连续快速开关后仅保留最后一次开启的进程。让测试内核异常退出，确认旧监听进程退出。托管后端成功恢复 TUN 时应出现一个新的监听进程。若普通用户实例因残留策略路由仅恢复普通代理，监听进程数应保持为 0。
 
 可在专用 Linux VM 中使用 root 和 iproute2 单独验证 IPv6 自动检测。测试在独立的网络命名空间内运行。
 
@@ -525,7 +547,7 @@ sudo env LAZYCLASH_TEST_TUN_IPV6=1 "$dir/tun.test" -test.run '^TestTUNAutoIPv6Ro
 
 检查两种作用域的热切换、连续 20 轮关闭再开启时的 PID、用户单元文件、既有 CONNECT 隧道和 SOCKS5 UDP 出站映射、普通用户及其他账号和 root 的 HTTP 流量、DNS 劫持、IPv6 出口、并发竞争、启动占用、交接与资源释放。外部规则占用原生路由表时应拒绝接管并保留其他网络设置。测试还会短暂修改活动测试设备的 MTU 并加入指向该表的额外策略规则，核对两次状态异常和原样恢复。应用需要保留外部规则。支持 `unshare --net` 时，还会从另一个网络命名空间通过原用户的 systemd 总线尝试关闭 TUN，核对请求被拒绝，原配置代、归属和监听都保持不变。订阅热加载和连续开关后，分别检查系统与用户实例只保留当前和上一代已提交的订阅副本。异常退出只清理能够证明归属的资源，未知残留应阻止后续接管。
 
-请分别在有 IPv6 出口和没有 IPv6 出口的专用 VM 上验证。有出口时检查 IPv6 HTTP 经过 TUN。没有出口时，即使其他接口有局域网 IPv6 地址，TUN 也不应分配 IPv6 地址或安装 IPv6 规则。保持全局 IPv6 与 DNS IPv6 开启，使用同时含 IPv6 和 IPv4 地址的域名验证默认请求能回退到 IPv4。切换网络后重启内核，复查网卡、路由和配置热加载。
+在隔离环境中保持全局 IPv6 与 DNS IPv6 开启，使用同时含真实 AAAA 和 A 记录的受控 HTTPS 站点。先验证双栈出口下的 IPv6 请求经过 TUN。保持 TUN 开启，依次测试只撤销 IPv6 默认路由、切换至纯 IPv4 网卡、恢复双栈。失去出口后即使仍有局域网 IPv6 地址，TUN 也应撤下 IPv6 地址和策略路由，请求应回退到 IPv4。恢复后检查 IPv6 HTTPS 再次成功。检查全程 Mihomo PID、配置代和开关不变。短暂路由抖动后地址族未变时，网卡索引也应保持不变。最后关闭 TUN 并再次切网，确认不会自动开启，停止服务后核对监听进程已退出。
 
 DNS 查询对照使用隔离环境的 `localhost` 映射。系统解析应返回 `127.0.0.1`。测试配置指定非默认的虚拟地址段，关闭 Mihomo 自身的 hosts 读取，并用回环 UDP 服务回答 `203.0.113.77`。用户实例开启 TUN 前仅查询系统。开启后分别在用户和系统实例验证两份结果，避免把 hosts 映射误认为内核回答。
 
@@ -595,7 +617,7 @@ sudo python3 scripts/builtin-e2e.py /absolute/path/to/test-binaries --handoff-on
 
 对双栈 HTTP 测试使用与 DNS 应答不同的目标地址。Mihomo 的 `redir-host` 可以记住应答对应的域名，重新加载配置后仍可能将该 IP 的 CONNECT 请求发往域名。核对时应只检查这次请求之后的记录，避免沿用上一次访问的结果。
 
-内置托管脚本会占用一个随机测试网卡名。在 SSH 终端打开虚拟网卡设置，仅固定该名称。检查变更确认默认聚焦返回编辑，并从共享用例读回保存的实例设置。在已运行的普通代理上发起首次授权。验证错误指明冲突接口，原接口索引保持不变，普通代理恢复原配置代和无能力的可执行文件。检查 `cores/<uid>`、`owners/<uid>` 及本地待处理事务都已清理。移除该测试接口，在设置页用 `r` 恢复跟随配置。检查原有开关、内核 PID 和监护进程 PID 不变，没有其他字段被固定。随后重复正常授权、升级和撤销流程。
+内置托管脚本会占用一个随机测试网卡名。在 SSH 终端打开虚拟网卡设置，直接在网卡名称输入框填入该名称。检查变更确认默认聚焦返回编辑，并从共享用例读回保存的实例设置。在已运行的普通代理上发起首次授权。验证错误指明冲突接口，原接口索引保持不变，普通代理恢复原配置代和无能力的可执行文件。检查 `cores/<uid>`、`owners/<uid>` 及本地待处理事务都已清理。移除该测试接口，在设置页清空网卡名称并保存。检查原有开关、内核 PID 和监护进程 PID 不变，网卡名称恢复自动，其他字段保持原值。随后重复正常授权、升级和撤销流程。
 
 运行期间另做一次授权失效检查。只对测试登录账号使用的受保护文件操作，先核对审批摘要、文件属主、硬链接数和运行进程的实际可执行文件，再经文件描述符移除能力。检查查询区分运行中的 TUN 与失效的文件授权，普通开关操作不得补回能力。通过控制终端显式重新授权后，验证新进程、可执行文件、能力和摘要。
 

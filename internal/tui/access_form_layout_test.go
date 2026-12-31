@@ -35,6 +35,9 @@ func TestAccessDialogsKeepFieldsAndTargetsStableOnMouseMotion(t *testing.T) {
 	for _, entry := range []string{"runtime-settings", "settings.proxyAuth", "settings.externalControl"} {
 		t.Run(entry, func(t *testing.T) {
 			m := focusedPortsEntry(&fakeBackend{snapshot: settingsTestSnapshot()}, 160, 45)
+			if entry == network.ProxyAuthID {
+				m = openLANEditor(t, m)
+			}
 			m, cmd := clickTarget(t, m, entry)
 			m, _ = update(m, actionCmd(t, cmd)())
 			m.colorProfile, m.noColor = colorprofile.TrueColor, false

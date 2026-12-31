@@ -190,3 +190,10 @@ func openWorkspaceEditorFromCard(t *testing.T, m Model, editor string) Model {
 	m, _ = chooseWorkspaceEditor(t, m, editor)
 	return m
 }
+
+func (b *customizationFixtureBackend) SaveOverrideEdit(ctx context.Context, edit app.OverrideEdit, confirmation *app.CoreRestartConfirmation) (*app.CoreRestartConfirmation, error) {
+	if edit.Toggle {
+		return nil, b.SetProfileOverrideEnabled(ctx, edit.Document.ID, !edit.Document.OverrideEnabled)
+	}
+	return nil, b.SaveProfileDocument(ctx, edit.Document, edit.Text)
+}

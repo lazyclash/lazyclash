@@ -67,6 +67,10 @@ func (o State) TerminalStatus() widget.StatusControl {
 		control.Message = o.statusText("dashboard.network.updating", "terminal.updating")
 		return control
 	}
+	if t.Integration == "removing" {
+		control.Waiting, control.Message, control.Color = true, tr("terminal.integration.removing"), theme.Accent
+		return control
+	}
 	if issue := o.TerminalIssue(); issue.Summary != "" {
 		control.Message = o.statusText(issue.Summary, issue.Reason)
 		if issue.Summary == "terminal.allBypassed" || issue.Summary == "network.manualConfig.stopped" {
@@ -192,6 +196,9 @@ func ManualPort(s app.Snapshot) int {
 }
 
 func IntegrationCommand(status shellproxy.Status) string {
+	if status.Integration == "removing" {
+		return ""
+	}
 	if status.State == "off" && status.Installed && !status.Loaded {
 		return status.LoadCommand
 	}

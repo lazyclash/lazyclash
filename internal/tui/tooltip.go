@@ -19,7 +19,7 @@ func (m *Model) tooltipFocus() string {
 		return m.mirrorGuideFocus
 	}
 	if m.network.Open {
-		return m.network.Focus
+		return m.network.TooltipFocus()
 	}
 	if m.wizard.Open || m.downloads.Open {
 		return m.wizard.Focus
@@ -184,8 +184,8 @@ func (t *tooltipState) key(msg tea.KeyPressMsg, focus string, editing bool) bool
 		if t.open == "" && t.pendingFocus == nil {
 			return false
 		}
-	case "?", "？":
-		if editing {
+	case "?", "？", "f1":
+		if editing && msg.String() != "f1" {
 			return false
 		}
 		hit := t.focused(focus)

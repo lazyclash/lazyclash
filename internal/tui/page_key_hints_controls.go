@@ -174,23 +174,15 @@ func (m *Model) overviewContextHelp() string {
 
 func (m *Model) settingsContextHelp() string {
 	var label string
-	if settings.IsTabID(m.focus) {
-		return m.tr("settings.tabHelp")
-	}
-	if m.page == "settings" && (m.focus == "settings.geoAutoUpdate" || m.focus == "settings.geoUpdateInterval") {
-		return m.controlActionHelp(m.tr(m.focus)) + " · " + m.tr("settings.geoRestart")
-	}
 	if _, ok := clientSettings[m.focus]; ok {
 		return m.controlActionHelp(m.tr("settings.editValue", m.tr(m.focus)))
 	}
 	switch m.focus {
 	case settings.GeoManagerID:
 		label = "geo.title"
-	case settings.GeoID:
-		label = settings.GeoAction(m.snapshot.Service.Active, false)
-	case "settings.copyProxyAddress":
-		return m.controlActionHelp(m.tr(settings.CopyAddressHint(m.snapshot.RuntimeSettings.ProxyUserCount, "settings.copyPlainProxyAddress")))
-	case "settings.allowLAN", "settings.accessRules", "settings.externalControl", "settings.proxyAuth", "settings.tcpKeepAlive", "settings.dnsOverride", "settings.dnsQuery":
+	case settings.GlobalOverrideID:
+		label = "customization.global_menu"
+	case "settings.allowLAN", "settings.externalControl", "settings.dnsOverride":
 		return m.controlActionHelp(m.tr("settings.editValue", m.tr(m.focus)))
 	case "settings.language":
 		label = "settings.chooseLanguage"
@@ -206,13 +198,11 @@ func (m *Model) settingsContextHelp() string {
 		label = settings.AdvancedID
 	case "editor.configure":
 		label = "settings.editEditor"
-	case settings.AllowLANToggleID:
-		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr("settings.allowLAN")))
-	case settings.ExternalControlToggleID:
-		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr("settings.externalControl")))
-	case "settings.ipv6", "settings.tcpConcurrent", "settings.storeFakeIP", "settings.unifiedDelay", "settings.etagSupport":
+	case settings.AllowLANToggleID, settings.DNSOverrideToggleID:
+		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr(strings.TrimSuffix(m.focus, ".toggle"))))
+	case "settings.ipv6", "settings.unifiedDelay":
 		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr(m.focus)))
-	case "settings.logLevel", "settings.findProcessMode", "settings.geodataLoader":
+	case "settings.logLevel":
 		return m.controlActionHelp(m.tr("settings.chooseCoreSetting", m.tr(m.focus)))
 	case settings.ScrollbarsID:
 		label = "navigation.controls.hideScrollbars"

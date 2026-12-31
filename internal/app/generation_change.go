@@ -144,9 +144,9 @@ func (tx *generationChange) publish() error {
 	return nil
 }
 
-// cancelBeforePublish retires only our unchanged journal. Callers must have
-// left both the old generation and the running controller untouched.
-func (tx *generationChange) cancelBeforePublish() error {
+// Retire our own journal without moving the pointer. The controller must
+// either be untouched or have confirmed a runtime-only family change.
+func (tx *generationChange) finishUnpublished() error {
 	if err := tx.app.checkGenerationOwner(tx.Old, applyJournalName); err != nil {
 		return err
 	}

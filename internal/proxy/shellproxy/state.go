@@ -132,6 +132,7 @@ func (m *Manager) current() (Status, error) {
 	}
 	status := Status{Shell: owner.Shell, State: "off"}
 	if ticket, err := m.findUninstallTicket(owner); err == nil && ticket.SessionID != "" {
+		status.Integration = "removing"
 		status.Detail = "Shell Integration uninstall is pending shell restoration and cleanup"
 		if ticket.Reason != "" {
 			status.Detail += ": " + ticket.Reason
@@ -144,6 +145,12 @@ func (m *Manager) current() (Status, error) {
 	// in the user's normal Bash startup files has no bearing on this session.
 	if !loaded || !record.Temporary {
 		installation, err := m.installationState(owner.Shell)
+		if status.Integration != "removing" && loadErr == nil {
+			status.Integration = installation
+			if errors.Is(err, ErrInstallPending) {
+				status.Integration = "incomplete"
+			}
+		}
 		// Startup file failures must not hide a verified running hook.
 		if err != nil && installation != "conflict" && !loaded {
 			return status, err
@@ -154,9 +161,6 @@ func (m *Manager) current() (Status, error) {
 			if err != nil {
 				status.Detail, status.Diagnostic = err.Error(), err
 			}
-		}
-		if installation == "outdated" && !loaded {
-			return status, nil
 		}
 	}
 	if loadErr != nil {
@@ -180,10 +184,15 @@ func (m *Manager) current() (Status, error) {
 		}
 		return session, err
 	}
-	if status.State == "incomplete" || status.State == "conflict" {
+	pending, err := m.readPending(owner)
+	// A missing or outdated script cannot be sourced, but removal still
+	// cancels the current terminal's pending activation. Show that impact.
+	if status.State == "incomplete" || status.State == "outdated" || status.State == "conflict" {
+		if err == nil {
+			status.Pending, status.Desired, status.Revision = true, pending.Enabled, pending.Revision
+		}
 		return status, nil
 	}
-	pending, err := m.readPending(owner)
 	if err == nil {
 		status.Pending = true
 		status.Desired = pending.Enabled
@@ -192,13 +201,12 @@ func (m *Manager) current() (Status, error) {
 		if pending.Enabled {
 			status.State = "pending"
 			status.ActivationCommand = m.ActivationCommand(owner.Shell)
-		} else if status.Installed {
-			status.LoadCommand = m.ActivationCommand(owner.Shell)
 		}
-		return status, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return status, err
+	}
+	if status.Integration == "installed" && !status.Desired {
+		status.LoadCommand = m.ActivationCommand(owner.Shell)
 	}
 	return status, nil
 }
@@ -730,6 +738,12 @@ func (m *Manager) gcLocked() {
 			_ = os.Remove(path)
 		}
 	}
+	m.sweepSessions("", len(entries) != 0)
+}
+
+// A removal only needs to finalize successful activations for that shell.
+// Leave unrelated and stale session cleanup to normal garbage collection.
+func (m *Manager) sweepSessions(shell string, pending bool) {
 	sessions, _ := os.ReadDir(filepath.Join(m.StateDir, "sessions"))
 	for _, entry := range sessions {
 		if !entry.IsDir() || !validID(entry.Name()) {
@@ -738,9 +752,12 @@ func (m *Manager) gcLocked() {
 		dir := m.sessionDir(entry.Name())
 		var owner ownerRecord
 		if err := readJSON(filepath.Join(dir, "owner.json"), &owner); err != nil {
-			if os.IsNotExist(err) {
+			if shell == "" && os.IsNotExist(err) {
 				_ = removeSessionFiles(dir, true)
 			}
+			continue
+		}
+		if shell != "" && (owner.Owner.Shell != shell || owner.Temporary) {
 			continue
 		}
 		if owner.SessionID != entry.Name() || owner.Owner.PID <= 1 || owner.Owner.Start == "" || owner.Owner.BootID == "" || owner.Owner.TTY == 0 {
@@ -748,9 +765,11 @@ func (m *Manager) gcLocked() {
 		}
 		switch m.ownerState(owner.Owner) {
 		case ownerGone:
-			_ = removeSessionFiles(dir, false)
+			if shell == "" {
+				_ = removeSessionFiles(dir, false)
+			}
 		case ownerLive:
-			if len(entries) != 0 && !owner.PendingAt.IsZero() {
+			if pending && !owner.PendingAt.IsZero() {
 				_ = m.finalizeAttach(owner)
 			}
 		}

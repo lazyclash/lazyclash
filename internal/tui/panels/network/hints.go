@@ -35,8 +35,12 @@ func (m Editor) Help(canConfigureTUN bool) string {
 			return m.Locale.T("dns.menuKeys")
 		case strings.HasPrefix(p.Focus, scopePrefix):
 			return m.Locale.T("dns.choiceKeys")
-		case slices.Contains(dnsTabs, p.Focus) || p.Focus == CoreEnabledID:
-			return m.Locale.T("dns.tabKeys")
+		case p.Focus == DNSYAMLID:
+			return m.Locale.T("dns.yamlKeys")
+		case p.Focus == DNSModeID:
+			return m.Locale.T("navigation.hints.control", m.Locale.T(p.DNSModeLabel()))
+		case p.Focus == CoreEnabledID:
+			return m.Locale.T("dns.formKeys")
 		case p.Focus == addID:
 			return m.Locale.T("navigation.hints.control", m.Locale.T("dns.add"))
 		case p.Core.page != "" || p.Field(p.Focus) != nil:
@@ -49,7 +53,17 @@ func (m Editor) Help(canConfigureTUN bool) string {
 	if key := CopyHint(p.Focus); key != "" {
 		return m.Locale.T("navigation.hints.control", m.Locale.T(key))
 	}
+	if action := IntegrationAction(p.Focus); action != "" {
+		return m.Locale.T("navigation.hints.control", m.Locale.T(IntegrationLabel(action)))
+	}
 	if p.Step == "edit" && p.Textarea(p.Focus) != nil {
+		if p.Kind == "tun" {
+			help := m.Locale.T("tun.settings.list")
+			if p.Focus == tunExcludeID && p.TUN.Settings.Value("auto-route") == false {
+				help += " · " + m.Locale.T("tun.settings.needsRoute")
+			}
+			return help
+		}
 		return m.Locale.T("navigation.hints.control", m.Locale.T("access.newLine"))
 	}
 	if (p.EditingAccess() || p.Kind == "terminal") && p.Step == "edit" && (p.Field(p.Focus) != nil || p.Focus == "ports.save") && !slices.Contains(p.Controls, "ports.save") {
@@ -57,10 +71,16 @@ func (m Editor) Help(canConfigureTUN bool) string {
 	}
 	label := ""
 	switch p.Focus {
+	case DNSQueryID, AccessRulesID, ProxyAuthID:
+		label = m.Locale.T(p.Focus)
+	case CopyAddressID:
+		label = m.Locale.T(p.copyAddressHint())
 	case TerminalFormatID:
 		label = m.Locale.T("network.manualConfig.format")
-	case "terminal.updateIntegration":
-		return m.Locale.T("navigation.hints.control", m.Locale.T("dashboard.network.updateIntegration"))
+	case "terminalRemoval.cancel":
+		label = m.Locale.T("ports.cancel")
+	case "terminalRemoval.confirm":
+		label = m.Locale.T("dashboard.network.removeIntegration")
 	case "system.enable", "system.disable":
 		label = m.Locale.T(p.Focus)
 	case "ports.manual":
@@ -84,7 +104,7 @@ func (m Editor) Help(canConfigureTUN bool) string {
 		} else if p.Kind == "terminal" && !slices.Contains(p.Controls, "terminal.default") || p.Kind == "bypass" && p.Step != "edit" || p.Kind == "tun" && !canConfigureTUN {
 			label = m.Locale.T("profiles.close")
 		}
-	case "terminal.default", "ports.private", ControlEnabledID, AllowLANID, CoreEnabledID:
+	case "terminal.default", "ports.private", ControlEnabledID, AllowLANID, CoreEnabledID, TUNEnableID:
 		label = m.Locale.T("network.tunConfig.toggle")
 	case RandomSecretID:
 		label = m.Locale.T("access.generateSecret")
@@ -103,19 +123,23 @@ func (m Editor) Help(canConfigureTUN bool) string {
 		}
 	case "bypass.lan", "bypass.refresh":
 		label = m.Locale.T(p.Focus)
-	case "tun.revoke", "tun.retry", "tun.clear", "tun.reauthorize":
+	case "tun.grant", "tun.revoke", "tun.retry", "tun.clear", "tun.reauthorize":
 		label = m.Locale.T(p.Focus)
 	case "tun.reset":
 		label = m.Locale.T("tun.settings.reset")
-	case "tun.follow":
-		label = m.Locale.T("tun.settings.follow")
 	case "ports.apply":
 		label = m.Locale.T(p.ApplyLabelKey())
 	case "ports.retry":
 		label = m.Locale.T("ports.retry")
 	default:
-		if p.Kind == "tun" && strings.HasPrefix(p.Focus, "tun.field.") {
-			return m.Locale.T("tun.settings.shortcut")
+		if p.Kind == "tun" && strings.HasPrefix(p.Focus, tunFieldPrefix) {
+			if p.tunChoices(p.Focus).Contains(p.Focus) {
+				return m.Locale.T("dns.choiceKeys")
+			}
+			if p.Field(p.Focus) != nil {
+				return m.Locale.T("tun.settings.inputKeys")
+			}
+			label = m.Locale.T("network.tunConfig.toggle")
 		}
 		if p.Kind == "proxy" && strings.HasSuffix(p.Focus, ".random") {
 			label = m.Locale.T("access.randomPort")

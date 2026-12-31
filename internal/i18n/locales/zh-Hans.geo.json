@@ -71,5 +71,9 @@
   "diagnostic.geo.changed": "校验期间 GEO 数据发生变化",
   "diagnostic.geo.assetLink": "运行资源包含无法在隔离校验目录中解析的符号链接。",
   "diagnostic.geo.file": "GEO 资源必须是普通文件，且不能是符号链接或硬链接。",
-  "diagnostic.geo.mmdb": "GEO MaxMind 数据库无效或超出大小限制。"
+  "diagnostic.geo.mmdb": "GEO MaxMind 数据库无效或超出大小限制。",
+  "geo.schedule": "自动更新",
+  "geo.enable": "启用自动更新",
+  "geo.hours": "小时",
+  "geo.invalidInterval": "请输入有效的正整数小时数。"
 }

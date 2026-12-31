@@ -120,7 +120,7 @@ func TestOverviewRetriesFromSavedSegmentUntilConfirmed(t *testing.T) {
 		t.Fatal("a disabled segment could override the saved mode during a read failure")
 	}
 	target := findTarget(t, m, overview.ReapplyModeID)
-	if got := strings.TrimSpace(settingsPaintedTarget(t, m.screen, m.targets, target.ID)); !strings.Contains(got, "Global") {
+	if got := strings.TrimSpace(settingsPaintedTarget(t, m.screen, m.targets, target.ID)); !strings.Contains(got, "global") {
 		t.Fatalf("retry is not on the saved segment: %q", got)
 	}
 	m, cmd := click(m, target)

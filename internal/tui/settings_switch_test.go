@@ -22,7 +22,7 @@ func TestSettingsSwitchSaveKeepsAllCellsStable(t *testing.T) {
 		t.Run(tc.id, func(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 			directionCleanup(t, &m)
-			m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Network, tc.id, 160, 45
+			m.page, m.focus, m.width, m.height = "settings", tc.id, 160, 45
 			m.settings.PointerFocus = tc.pointer
 			m.noColor, m.colorProfile = false, colorprofile.TrueColor
 			m.updateTerminalCapabilities(tea.EnvMsg{"LAZYCLASH_SWITCH_STYLE=" + tc.style})
@@ -38,13 +38,13 @@ func TestSettingsSwitchSaveKeepsAllCellsStable(t *testing.T) {
 			if !m.busy || m.focus != tc.id || !control.Pending || control.Enabled() {
 				t.Fatal("save lost focus or left the switch enabled")
 			}
-			for _, id := range []string{tc.id, "settings.theme", "settings.tcpKeepAlive", settingsSectionsID, "start", "restart"} {
+			for _, id := range []string{tc.id, "settings.theme", "settings.dnsOverride", settings.DNSOverrideToggleID, settingsSectionsID, "start", "restart"} {
 				if m.targetVisible(id) {
 					t.Fatalf("save left %q actionable", id)
 				}
 			}
-			if !m.targetVisible("key-hints.toggle") || !m.targetVisible(settings.Resources.ID()) {
-				t.Fatal("save blocked independent preferences or tab navigation")
+			if !m.targetVisible("key-hints.toggle") {
+				t.Fatal("save blocked independent preferences")
 			}
 			pending := themeViewCells(m)
 			for y := range m.height {

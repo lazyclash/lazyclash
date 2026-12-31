@@ -65,13 +65,18 @@ dns:
 	}
 }
 
-func TestDNSOriginsFollowNativeTUNPolicy(t *testing.T) {
-	for _, tc := range []struct{ fields, source string }{
-		{"dns-mode: disabled, dns-hijack: []", "subscription"},
-		{"dns-mode: native, dns-hijack: []", "instance"},
-		{"dns-mode: disabled, dns-hijack: ['any:53']", "instance"},
+func TestDNSOriginsFollowInstanceTUNPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		settings TUNSettings
+		source   string
+	}{
+		{TUNSettings{}, "instance"},
+		{TUNSettings{DNSMode: "disabled", DNSHijack: new([]string{})}, "subscription"},
+		{TUNSettings{DNSMode: "native", DNSHijack: new([]string{})}, "instance"},
+		{TUNSettings{DNSMode: "disabled"}, "instance"},
 	} {
-		opts := buildOptions("tun: {" + tc.fields + "}\ndns: {enable: false}\n")
+		opts := buildOptions("tun: {dns-mode: disabled, dns-hijack: []}\ndns: {enable: false}\n")
+		opts.TUNSettings = tc.settings
 		opts.TUN = true
 		_, view, err := BuildWithReport(opts)
 		if err != nil {
@@ -79,7 +84,7 @@ func TestDNSOriginsFollowNativeTUNPolicy(t *testing.T) {
 		}
 		fields := view.DNSOrigins.Fields
 		if fields["enable"] != tc.source || fields["nameserver"] != "" || fields["default-nameserver"] != "" {
-			t.Errorf("DNS origins for %s: %v", tc.fields, fields)
+			t.Errorf("DNS origins for %v: %v", tc.settings, fields)
 		}
 	}
 }

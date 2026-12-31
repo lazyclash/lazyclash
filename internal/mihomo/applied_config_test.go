@@ -26,7 +26,7 @@ dns: {nameserver-policy: {z: first, a: second}}
 `)
 	got, err := ReadAppliedConfig(raw, "", GeneralSettings{})
 	testutil.NoError(t, err)
-	if got.Mode != "global" || !got.TUN || got.General.IPv6 != "off" || got.General.StoreFakeIP != "on" {
+	if got.Mode != "global" || !got.TUN || got.General.IPv6 != "off" || got.General.LogLevel != "warning" {
 		t.Fatal("lost typed settings or merged fields")
 	}
 	if !slices.Equal(got.ProxyUsers, []string{"first:new", "second:fixture"}) || got.AccessRules.LANAllowedIPs != "192.0.2.0/24" || got.AccessRules.SkipAuthPrefixes != "::1/128" {

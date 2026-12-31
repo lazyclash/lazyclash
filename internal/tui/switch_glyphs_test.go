@@ -12,7 +12,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
-	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
@@ -132,7 +131,7 @@ func TestSwitchGlyphLayoutAndLateReply(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	directionCleanup(t, &m)
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
-	m.page, m.focus, m.settings.Tab = "settings", "settings.ipv6", settings.Network
+	m.page, m.focus = "settings", "settings.ipv6"
 	m.width, m.height = 160, 45
 	m.snapshot.CoreSettings.IPv6 = "on"
 	m.layout()

@@ -42,7 +42,7 @@ func yamlPasteKey(editor *document.Editor, k tea.KeyPressMsg) bool {
 
 func (m *Model) activeYAMLClipboardEditor() *document.Editor {
 	if m.busy || m.quitting || m.sidebarOpen || m.notification.Panel.Open || m.menu.IsOpen() ||
-		m.settings.Number.ID != "" || m.providersOpen || m.network.Open || m.wizard.Open || m.downloads.Open {
+		m.providersOpen || m.network.Open || m.wizard.Open || m.downloads.Open {
 		return nil
 	}
 	var editor *document.Editor

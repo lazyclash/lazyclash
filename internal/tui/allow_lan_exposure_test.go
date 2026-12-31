@@ -19,7 +19,11 @@ import (
 func openLANEditor(t *testing.T, m Model) Model {
 	t.Helper()
 	m, cmd := clickTarget(t, m, "settings.allowLAN")
-	m, _ = update(m, actionCmd(t, cmd)())
+	if m.network.Opening() {
+		m, _ = update(m, actionCmd(t, cmd)())
+	} else if cmd != nil {
+		m, _ = update(m, cmd())
+	}
 	if m.network.Step != "edit" || m.network.Focus != network.AllowLANID {
 		t.Fatalf("LAN editor opened at %q, focus %q", m.network.Step, m.network.Focus)
 	}
@@ -40,13 +44,13 @@ func reviewLANToggle(t *testing.T, m Model) Model {
 	return m
 }
 
-func TestSettingsNetworkToggleOpensPreToggledEditor(t *testing.T) {
+func TestOnlyTheLANShortcutPreTogglesItsEditor(t *testing.T) {
 	for _, tc := range []struct {
 		kind, button, focus string
 		enabled             bool
 	}{
 		{"lan", settings.AllowLANToggleID, network.AllowLANID, true},
-		{"control", settings.ExternalControlToggleID, network.ControlEnabledID, false},
+		{"control", "settings.externalControl", network.ControlEnabledID, true},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			current := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
@@ -58,8 +62,8 @@ func TestSettingsNetworkToggleOpensPreToggledEditor(t *testing.T) {
 			m.layout()
 			hit := findTarget(t, m, tc.button)
 
-			if !hit.Switch {
-				t.Fatalf("%s is not rendered as a switch: %+v", tc.button, hit)
+			if hit.Switch != (tc.kind == "lan") {
+				t.Fatalf("%s has the wrong control type: %+v", tc.button, hit)
 			}
 			m, cmd := click(m, hit)
 			m, _ = update(m, actionCmd(t, cmd)())

@@ -75,6 +75,9 @@ func (p *Model) collectControls(doc modal.Document, buttons []modal.Action) {
 		p.Focus = buttons[0].ID
 	}
 	p.Controls = nil
+	if p.dnsMain() && !doc.Busy {
+		p.Controls = append(p.Controls, DNSModeID)
+	}
 	keyboardTargets := doc.Targets
 	if (p.Kind == "lan" || p.Kind == "terminal") && p.Step == "edit" {
 		// The input frame follows its nested clear and picker targets for mouse
@@ -88,6 +91,14 @@ func (p *Model) collectControls(doc modal.Document, buttons []modal.Action) {
 		})
 	}
 	for _, hit := range keyboardTargets {
+		if p.Kind == "tun" {
+			if group := p.tunChoices(hit.ID); group.Contains(hit.ID) && !segmentTabStop(group, hit.ID) {
+				continue
+			}
+		}
+		if p.Kind == "tun" && strings.HasSuffix(hit.ID, ".clear") && p.Field(strings.TrimSuffix(hit.ID, ".clear")) != nil {
+			continue
+		}
 		if p.Kind == DNSOverrideID && !p.dnsTabStop(hit.ID, doc.Locale) {
 			continue
 		}
@@ -148,12 +159,15 @@ func (p *Model) LayoutDialog(doc modal.Document, buttons []modal.Action, h int, 
 		bodyY = 2
 	}
 	var errors []string
-	if p.Problem != "" {
+	if p.Problem != "" && !p.inlineTUNProblem() {
 		errors = strings.Split(layout.Wrap(p.Problem, inner), "\n")
 	}
 	if floating {
 		// A short account picker has no blank line below the header divider.
 		fixed := bodyY + len(errors) + len(footer.Lines) + 2
+		if p.dnsMain() && p.Core.YAML != nil {
+			p.fitDNSYAML(&doc, h-fixed)
+		}
 		doc.SpaceControls(h-fixed-len(doc.Lines), p.Kind == "copyProxy" && bodyY == 3)
 		if p.proxySettings() && len(doc.Lines) > 0 && fixed+len(doc.Lines) < h && doc.Lines[len(doc.Lines)-1] != "" {
 			doc.Blank()
@@ -228,9 +242,6 @@ func (p *Model) DrawDialog(surface widget.Surface, dialog Dialog, inset int, sub
 		if p.Kind == DNSOverrideID && p.Step == "edit" && p.Core.page != "" {
 			title = p.Core.page
 		}
-		if p.Step == "review" && p.Kind == KeepAliveID {
-			title = "settings.keepAliveRestartTitle"
-		}
 	} else if access {
 		title = "access." + p.Kind + "Title"
 	} else if p.Kind == "tun" {
@@ -238,12 +249,13 @@ func (p *Model) DrawDialog(surface widget.Surface, dialog Dialog, inset int, sub
 	} else if p.Kind != "" {
 		title = "network." + p.Kind + "Config.title"
 	}
-	if access || p.proxySettings() {
+	var hits []layout.Region
+	if p.dnsMain() {
+		hits = surface.PutBlock(inset, 1, p.dnsHeader(doc))
+		surface.Divider(2)
+	} else if access || p.proxySettings() {
 		if access && p.Step == "edit" {
 			subtitle = ""
-			if p.Kind == DNSOverrideID && p.Core.page == "" && p.Changed() {
-				subtitle = doc.Locale.T("dns.draft")
-			}
 		}
 		modal.Header(surface, doc.Locale.T(title), subtitle, inset)
 	} else {
@@ -254,7 +266,6 @@ func (p *Model) DrawDialog(surface widget.Surface, dialog Dialog, inset int, sub
 			surface.Divider(3)
 		}
 	}
-	var hits []layout.Region
 	bounds := layout.Region{X: inset, Y: bodyY, W: inner, H: bodyH}
 	lines := strings.Split(p.Viewport.View(), "\n")
 	rows.PutBody(surface, bounds, lines[:min(bodyH, len(lines))], doc.Targets, p.PointerFocus.Keyboard(p.Focus), p.Viewport.YOffset())
@@ -272,7 +283,7 @@ func (p *Model) DrawDialog(surface widget.Surface, dialog Dialog, inset int, sub
 	for _, hit := range doc.Targets {
 		if clipped, ok := screenBodyHit(hit); ok {
 			hits = append(hits, clipped)
-		} else if hit.Tooltip.Owner != "" && hit.Tooltip.Owner == p.Focus {
+		} else if hit.Tooltip.Owner != "" && hit.Tooltip.Owner == p.TooltipFocus() {
 			offscreen = hit
 		}
 	}

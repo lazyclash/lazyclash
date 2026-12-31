@@ -1,11 +1,29 @@
 package layout
 
 import (
+	"slices"
 	"testing"
 
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 )
+
+func TestWrapTokensKeepsNetworkValuesIntact(t *testing.T) {
+	for _, tc := range []struct {
+		text  string
+		width int
+		want  []string
+	}{
+		{"192.0.2.0/24, 203.0.113.0/24", 26, []string{"192.0.2.0/24,", "203.0.113.0/24"}},
+		{"any:53, tcp://any:53", 15, []string{"any:53,", "tcp://any:53"}},
+		{"字段 tun.auto-route", 15, []string{"字段", "tun.auto-route"}},
+		{"203.0.113.0/24", 9, []string{"203.0.113", ".0/24"}},
+	} {
+		if got := WrapTokens(tc.text, tc.width); !slices.Equal(got, tc.want) {
+			t.Errorf("WrapTokens(%q, %d) = %q, want %q", tc.text, tc.width, got, tc.want)
+		}
+	}
+}
 
 func TestSlicePreservesClippedGlyphBackground(t *testing.T) {
 	const text = "\x1b[48;5;25m中文\x1b[0mX\x1b[48;5;26m🐱字\x1b[0m"

@@ -16,17 +16,24 @@ import (
 // such as #proxy&h3=true and the order of the entries survive a round trip.
 type DNSOverride struct {
 	Enabled      bool   `json:"enabled"`
+	DisableDNS   bool   `json:"disable_dns,omitempty"` // dns.enable defaults to true when the override applies.
 	EnhancedMode string `json:"enhanced_mode,omitempty"`
 	IPv6         string `json:"ipv6,omitempty"`
 	Nameservers  string `json:"nameservers,omitempty"`
 	Bootstrap    string `json:"bootstrap,omitempty"`
 	ProxyDNS     string `json:"proxy_dns,omitempty"`
 	Routes       string `json:"routes,omitempty"` // Canonical JSON; keep preferences comparable.
+	YAML         string `json:"yaml,omitempty"`   // Private authored DNS document, including fields outside the form.
 }
 
 // Normalize validates the editable fields without disclosing upstream URLs
 // in diagnostics. The installed core checks protocol-specific options.
 func (d DNSOverride) Normalize() (DNSOverride, error) {
+	d, _, err := d.normalizedFields()
+	return d, err
+}
+
+func (d DNSOverride) normalizeForm() (DNSOverride, error) {
 	if d.EnhancedMode != "" && d.EnhancedMode != "fake-ip" && d.EnhancedMode != "redir-host" {
 		return d, &DNSFieldError{Field: "enhanced-mode", Reason: "mode", cause: invalidGeneralSetting()}
 	}
@@ -99,25 +106,33 @@ func validNameserver(s string) bool {
 }
 
 func (d DNSOverride) fields() (map[string]any, error) {
-	d, err := d.Normalize()
+	d, fields, err := d.normalizedFields()
 	if err != nil || !d.Enabled {
 		return nil, err
 	}
-	fields := map[string]any{dnsEnableKey: true}
+	// The instance always keeps the DNS resolver private.
+	delete(fields, dnsListenKey)
+	return fields, nil
+}
+
+func (d DNSOverride) formFields() map[string]any {
+	fields := map[string]any{dnsEnableKey: !d.DisableDNS}
 	if d.EnhancedMode != "" {
 		fields["enhanced-mode"] = d.EnhancedMode
 	}
 	if d.IPv6 != "" {
 		fields[ipv6Key] = d.IPv6 == "on"
 	}
-	if d.Nameservers != "" {
-		fields["nameserver"] = strings.Split(d.Nameservers, "\n")
-	}
-	if d.Bootstrap != "" {
-		fields["default-nameserver"] = strings.Split(d.Bootstrap, "\n")
-	}
-	if d.ProxyDNS != "" {
-		fields["proxy-server-nameserver"] = strings.Split(d.ProxyDNS, "\n")
+	for key, lines := range map[string]string{
+		"nameserver": d.Nameservers, "default-nameserver": d.Bootstrap, "proxy-server-nameserver": d.ProxyDNS,
+	} {
+		if lines != "" {
+			var servers []any
+			for server := range strings.SplitSeq(lines, "\n") {
+				servers = append(servers, server)
+			}
+			fields[key] = servers
+		}
 	}
 	routes, _ := d.RouteList()
 	var policy dnsPolicy
@@ -144,7 +159,7 @@ func (d DNSOverride) fields() (map[string]any, error) {
 	if len(policy) > 0 {
 		fields["nameserver-policy"] = policy
 	}
-	return fields, nil
+	return fields
 }
 
 // Only names explicitly set by the instance participate in case-insensitive
@@ -188,23 +203,32 @@ func (cfg configDocument) applyDNSOverride(fields map[string]any) error {
 		cfg["dns"] = dns
 	}
 	fields = maps.Clone(fields)
-	if policy, ok := fields["nameserver-policy"].(dnsPolicy); ok {
+	if policy, ok := fields["nameserver-policy"].(dnsPolicy); ok && len(policy) > 0 {
 		base, valid := dns["nameserver-policy"].(dnsPolicy)
 		if !valid && dns["nameserver-policy"] != nil {
 			return invalidConfigMapping()
 		}
 		fields["nameserver-policy"] = mergeDNSRoutes(base, policy, func(e dnsPolicyEntry) string {
-			return dnsRouteKey(e.key)
+			return dnsPatternKey(e.key)
 		})
 	}
-	if extra, ok := fields["fake-ip-filter"].([]any); ok {
+	if extra, ok := fields["fake-ip-filter"].([]any); ok && len(extra) > 0 && blacklistFilters(fields) {
 		mode := dns["fake-ip-filter-mode"]
+		if explicit, ok := fields["fake-ip-filter-mode"]; ok {
+			mode = explicit
+		}
 		base, valid := dns["fake-ip-filter"].([]any)
 		if mode != nil && mode != "blacklist" || !valid && dns["fake-ip-filter"] != nil {
 			return diag.New("diagnostic.settings.filterMode", "Real IP exceptions require a blacklist. Check the inherited fake-ip-filter-mode and filter list.")
 		}
-		fields["fake-ip-filter"] = mergeDNSRoutes(base, extra, dnsRouteKey)
+		fields["fake-ip-filter"] = mergeDNSRoutes(base, extra, dnsPatternKey)
 	}
-	maps.Copy(dns, fields)
+	for key, value := range fields {
+		if key == "nameserver-policy" {
+			dns[key] = value
+		} else {
+			dns[key] = mergeValue(dns[key], value)
+		}
+	}
 	return nil
 }

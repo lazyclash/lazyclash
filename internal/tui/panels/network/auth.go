@@ -243,7 +243,6 @@ func (m Editor) proxyAuthAccount(d *modal.Document, i int) {
 		AppendAccessFields(d, gap, name, password, aligned)
 	} else {
 		AppendAccessFields(d, 0, name)
-		d.Blank()
 		AppendAccessFields(d, 0, password)
 		if actionWidth <= d.Width {
 			AppendAccessFields(d, 0, actions)

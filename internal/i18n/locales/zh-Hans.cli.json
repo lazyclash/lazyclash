@@ -95,7 +95,7 @@
   "cli.terminal.notLoaded": "当前 Shell 未加载集成。如有待生效的开启请求，已撤销。当前 Shell 的代理变量未清除。",
   "cli.terminal.stopping": "正在停止 Mihomo，现有代理连接将断开。",
   "cli.shell.status": "Shell：%s\n已安装：%t\n已加载：%t\nHook 已确认：%t\n代理状态：%s\n存在待激活请求：%t",
-  "cli.shell.uninstallPending": "卸载待完成。命令返回后，Shell 会恢复原始环境变量，随后移除集成引用。",
+  "cli.shell.uninstallPending": "待移除。返回提示符后，当前 Shell 会解除对代理变量的接管，随后移除集成引用。",
   "cli.shell.activationNotice": "在当前终端执行以下命令即可生效。\n\n%s",
   "cli.shell.subshell": "输入 exit 可返回原会话，原会话的代理设置保持不变。",
   "cli.shell.subshellFailed": "无法打开新 Shell，已返回原会话。",

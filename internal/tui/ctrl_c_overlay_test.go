@@ -25,7 +25,7 @@ func ctrlCDraftConfirmation(t *testing.T, action string) Model {
 	} else {
 		var b *tunEditorBackend
 		m, b = tunEditorModel(t, mihomo.TUNSettings{})
-		m, _ = update(m, special(tea.KeyEnter), paste("Vpn1"), special(tea.KeyEnter))
+		m, _ = update(m, paste("Vpn1"))
 		if action == "tun.confirm" {
 			m.backend = &tunPermissionBackend{b.fakeBackend, func(bool, app.TUNReview) error { return nil }}
 			m, _ = clickTarget(t, m, "tun.revoke")
@@ -43,7 +43,7 @@ func TestCtrlCNoticeShieldsCoveredActions(t *testing.T) {
 		action string
 		height int
 	}{
-		{"tun.confirm", 21},
+		{"tun.confirm", 24},
 		{"ports.apply", 12},
 		{deleteConfirm, 14},
 	} {
@@ -84,11 +84,11 @@ func TestCtrlCNoticeKeepsVisibleInput(t *testing.T) {
 		m := ctrlCDraftConfirmation(t, "ports.apply")
 		m, _ = update(m, small, ctrlC())
 		m, _ = clickTarget(t, m, "ports.back")
-		if m.network.Step != "edit" || !m.ctrlCHasDraft() || m.ctrlQuit.hint != "" {
+		if m.network.Step != "edit" || m.network.Focus != "tun.field.device" || !m.ctrlCHasDraft() || m.ctrlQuit.hint != "" {
 			t.Fatal("visible Back to edit did not preserve the draft")
 		}
-		m, _ = update(m, special(tea.KeyEnter), ctrlC(), key("2"), ctrlC(), key(" "))
-		if m.network.TUN.Input.Value() != "Vpn12 " || m.ctrlQuit.hint != "" {
+		m, _ = update(m, ctrlC(), key("2"), ctrlC(), key(" "))
+		if m.network.Field("tun.field.device").Value() != "Vpn12 " || m.ctrlQuit.hint != "" {
 			t.Fatal("hint swallowed text input")
 		}
 	})

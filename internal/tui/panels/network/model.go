@@ -1,6 +1,8 @@
 package network
 
 import (
+	"strings"
+
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 
@@ -36,15 +38,29 @@ type Model struct {
 	Parent                    *Model // Dialog suspended while a child is open.
 	query                     dnsQuery
 	CopyTarget                *CopyTarget
-	PendingLANToggle          *bool
-	PendingControlToggle      *bool
+	PendingToggle             *bool
 	Problem, RefreshError     string
 	Viewport                  viewport.Model
 	BodyBounds                layout.Region
 	Reveal                    bool
 }
 
+// Opening holds input for a pending read before a dialog is visible.
+func (p *Model) Opening() bool { return p.Open && p.Step == "opening" }
+
+func (p *Model) CheckLoadedAreas(locale i18n.Localizer) {
+	for _, area := range p.Access.Areas {
+		if area.Err != nil {
+			p.Step, p.Focus, p.Problem = "load-error", "ports.retry", locale.T("access.listTooLong")
+			return
+		}
+	}
+}
+
 func (p *Model) ApplyLabelKey() string {
+	if p.Kind == "tun" {
+		return "profile_settings.save"
+	}
 	if p.Core != nil || p.Plan.RestartRequired {
 		return "ports.apply_restart"
 	}
@@ -65,6 +81,7 @@ func New() Model {
 // A saved or suspended model does not retain presentation state from an old frame.
 type Editor struct {
 	DNSInterfaces  func(int) []string
+	NewYAML        func(string) DNSYAMLEditor
 	Panel          *Model
 	Rows           modal.Rows
 	Locale         i18n.Localizer
@@ -77,7 +94,7 @@ type Editor struct {
 // Changed compares pending input to the saved values, including invalid text.
 func (p *Model) Changed() bool {
 	switch p.Kind {
-	case IPv6ID, KeepAliveID, DNSOverrideID:
+	case IPv6ID, GeoScheduleID, DNSOverrideID:
 		c := p.Core
 		if c == nil || p.Step == "stale" || p.Applied {
 			return false
@@ -85,22 +102,28 @@ func (p *Model) Changed() bool {
 		switch p.Kind {
 		case IPv6ID:
 			return c.Enabled != (c.original.IPv6 == "on")
-		case KeepAliveID:
-			next, _, err := p.keepAliveProposal(true)
-			return err != nil || next != c.original.KeepAlive()
+		case GeoScheduleID:
+			next, err := c.original.With("geo-update-interval", strings.TrimSpace(p.Access.Inputs[GeoIntervalID].Value()))
+			return err != nil || c.Enabled != (c.original.GeoAutoUpdate == "on") || next != c.original
 		}
-		// Disabled controls hide the draft until the switch is turned back on.
-		return c.Enabled != c.savedDNS.Enabled || c.DNS != c.savedDNS || c.Enabled && p.dnsRuleChanged() ||
-			p.Access.Areas[NameserversID].Value() != c.savedDNS.Nameservers ||
-			p.Access.Areas[bootstrapID].Value() != c.savedDNS.Bootstrap || p.Access.Areas[proxyDNSID].Value() != c.savedDNS.ProxyDNS
+		if c.YAML != nil {
+			return c.DNS != c.savedDNS || c.YAML.Value() != c.yamlOriginal
+		}
+		// The form owns these values again after returning from YAML.
+		draft := c.DNS
+		draft.DisableDNS = !c.Enabled
+		draft.Nameservers = p.Access.Areas[NameserversID].Value()
+		draft.Bootstrap = p.Access.Areas[bootstrapID].Value()
+		draft.ProxyDNS = p.Access.Areas[proxyDNSID].Value()
+		return draft != c.savedDNS || p.dnsRuleChanged()
 	case "terminal":
 		return p.Terminal.Changed()
 	case "bypass":
 		values, _, err := p.BypassValues()
 		return err != nil || values != p.BypassOriginal
 	case "tun":
-		d := &p.TUN
-		return d.Changed() || d.Editing != "" && d.Choices() == nil && d.Input.Value() != d.Field(d.Editing).Text
+		next, _, err := p.tunProposal()
+		return err != nil || !next.Equal(p.TUN.Original)
 	case "auth":
 		// Re-adding an account restores the hidden draft even though Save ignores it.
 		prefixes, err := p.authPrefixes(p.Access.Areas[SkipAuthPrefixesID])

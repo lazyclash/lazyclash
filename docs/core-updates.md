@@ -50,11 +50,11 @@ lazyclash core upgrade --yes --download-method environment
 
 安装任务结束时，TUI 固定耗时并读取内核状态。四个 GeoData 文件全部就绪后，结果页把它们收起为「GeoData 4/4 已就绪」。点击该行或聚焦后按 Enter 可展开或收起详情。展开后，每个文件占一行，显示文件名、已知体积和 ✓。文件未齐时，结果页直接显示逐项状态。服务停止时默认聚焦「启动内核」。首次启动前，结果卡显示「尚未启动」。未添加配置时，可按 Enter 直接启动内核，默认使用直连配置。按 Esc 返回概览，内核保持停止。也可以选择「导入配置」，在订阅页输入订阅网址或本地配置文件的绝对路径。安装状态读取失败时可选择「刷新」。在另一终端启动或停止内核后，结果页随最新状态更新。确认内核已卸载后，概览和订阅页的安装入口会重新打开首次安装表单。
 
-本地 `core install --bin` 可以离线安装。同版本复用、重装和升级均保留现有 GEO 数据。首次安装跳过下载或有文件失败时，后续[校验订阅](subscription-design.md#校验时按需下载-geodata)优先复用同一实例中可用的本地文件。仅在缺失、损坏或无法满足规则时补齐对应库，不要求下载地址一致。lazyClash 按实例保存的资源下载方式从内置默认源下载，Mihomo 按配置地址从自定义来源下载。可在「设置 → 运行与资源 → GEO 数据 → 管理」查看已部署的文件。
+本地 `core install --bin` 可以离线安装。同版本复用、重装和升级均保留现有 GEO 数据。首次安装跳过下载或有文件失败时，后续[校验订阅](subscription-design.md#校验时按需下载-geodata)优先复用同一实例中可用的本地文件。仅在缺失、损坏或无法满足规则时补齐对应库，不要求下载地址一致。lazyClash 按实例保存的资源下载方式从内置默认源下载，Mihomo 按配置地址从自定义来源下载。可在「设置 → 内核配置 → GEO 数据」查看已部署的文件。
 
 ## 查询与比较
 
-检查从下列官方地址读取版本文本。下载设置支持直连、环境代理、指定代理和 GitHub 加速。CLI 可用 `--download-method proxy --download-proxy URL` 指定代理。GitHub 加速为版本文本和安装包的完整 URL 添加同一个 HTTP(S) 前缀。直连与加速均忽略环境代理，失败时报告当前方式的错误。
+检查从下列官方地址读取版本文本。下载设置支持直连、环境变量代理、指定代理和 GitHub 加速。CLI 可用 `--download-method proxy --download-proxy URL` 指定代理。GitHub 加速为版本文本和安装包的完整 URL 添加同一个 HTTP(S) 前缀。直连与加速均忽略环境变量代理，失败时报告当前方式的错误。
 
 - 正式版：<https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt>
 - Alpha：<https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/version.txt>
@@ -82,7 +82,7 @@ TUI 在当前弹窗保留查询结果。用户可手动重新检查，查询失�
 
 ## 官方包完整性
 
-版本查询和下载可以使用用户配置的网络路径。官方压缩包的预期 SHA-256 独立于该路径。`internal/mihomo/release/integrity.go` 为 v1.19.34、v1.19.35、v1.19.36 的 Linux amd64 v1/v2/v3 与 arm64 构建固定了压缩包和解压后二进制两种摘要。其他正式版本通过直连 HTTPS 获取 [GitHub Release API](https://docs.github.com/en/rest/releases/assets) 中对应资源的摘要，严格核对标签、文件名、下载地址、状态与大小。该查询不使用用户代理、环境代理或自定义加速前缀。无法核验时停止安装。摘要校验不包含独立签名验证。
+版本查询和下载可以使用用户配置的网络路径。官方压缩包的预期 SHA-256 独立于该路径。`internal/mihomo/release/integrity.go` 为 v1.19.34、v1.19.35、v1.19.36 的 Linux amd64 v1/v2/v3 与 arm64 构建固定了压缩包和解压后二进制两种摘要。其他正式版本通过直连 HTTPS 获取 [GitHub Release API](https://docs.github.com/en/rest/releases/assets) 中对应资源的摘要，严格核对标签、文件名、下载地址、状态与大小。该查询不使用用户代理、环境变量代理或自定义加速前缀。无法核验时停止安装。摘要校验不包含独立签名验证。
 
 管理员端独立核准目标二进制的 SHA-256。未内置双摘要的官方版本会独立重新下载并验证压缩包，比较解压后的文件摘要。本地文件与已固定的官方构建逐字节相同时，可用内置摘要确认。其他自定义文件须由管理员在终端明确批准其 SHA-256。普通用户的授权入口还会在 root 暂存区重新计算收到的二进制摘要。只读版本检查不会执行上述包下载。
 

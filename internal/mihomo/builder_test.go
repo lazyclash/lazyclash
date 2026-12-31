@@ -30,20 +30,20 @@ func builtConfig(t *testing.T, opts BuildOptions) map[string]any {
 func TestBuildPreservesNativeSelectionCaching(t *testing.T) {
 	for _, tc := range []struct {
 		name, base, override string
-		present, enabled     bool
+		want                 map[string]any
 	}{
 		{name: "omitted", base: "mode: rule"},
-		{name: "disabled", base: "profile: {store-selected: false}", present: true},
-		{name: "enabled", base: "profile: {store-selected: true}", present: true, enabled: true},
-		{name: "disabled by override", base: "profile: {store-selected: true}", override: "profile: {store-selected: false}", present: true},
+		{name: "only fake IP cache", base: "profile: {store-fake-ip: true}", want: map[string]any{"store-fake-ip": true}},
+		{name: "disabled", base: "profile: {store-selected: false}", want: map[string]any{"store-selected": false}},
+		{name: "enabled", base: "profile: {store-selected: true}", want: map[string]any{"store-selected": true}},
+		{name: "disabled by override", base: "profile: {store-selected: true}", override: "profile: {store-selected: false}", want: map[string]any{"store-selected": false}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := buildOptions(tc.base)
 			opts.Overrides = []byte(tc.override)
-			profile := builtConfig(t, opts)["profile"].(map[string]any)
-			value, present := profile["store-selected"]
-			if present != tc.present || (present && value != tc.enabled) {
-				t.Fatalf("store-selected = %v (present %v), want %v (present %v)", value, present, tc.enabled, tc.present)
+			got, present := builtConfig(t, opts)["profile"]
+			if present != (tc.want != nil) || present && !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("profile = %v (present %v), want %v", got, present, tc.want)
 			}
 		})
 	}

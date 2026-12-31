@@ -6,8 +6,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
-
-	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestGraphicalHoverMotion(t *testing.T) {
@@ -79,31 +77,6 @@ func TestGraphicalMotionEndsWhenDrawerCloses(t *testing.T) {
 	if cmd != nil || !m.controlMotion.due.IsZero() {
 		t.Fatal("a stale drawer frame rescheduled itself")
 	}
-}
-
-func TestGraphicalTabMotion(t *testing.T) {
-	m := graphicalDashboard(t)
-	m.page, m.focus, m.width, m.height = "settings", "settings.tab.access", 160, 60
-	m.layout()
-	before := findTarget(t, m, "settings.tab.network")
-	m, _ = clickTarget(t, m, "settings.tab.network")
-	s := m.controlMotion
-	if m.settings.Tab != settings.Network || s.pointer || s.due.IsZero() || findTarget(t, m, "settings.tab.network") != before {
-		t.Fatal("tab selection or hit region waited for animation")
-	}
-	checkGraphicGeometry(t, &m)
-	m, _ = update(m, controlTick{due: s.due, at: s.start.Add(45 * time.Millisecond)})
-	checkGraphicGeometry(t, &m)
-	m, _ = clickTarget(t, m, "settings.tab.access")
-	if m.controlMotion.due == s.due || m.controlMotion.due.IsZero() || m.settings.Tab != settings.Access {
-		t.Fatal("a second click did not reverse a running transition")
-	}
-	checkGraphicGeometry(t, &m)
-	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
-	if !m.controlMotion.due.IsZero() {
-		t.Fatal("resizing left the old tab rail in use")
-	}
-	checkGraphicGeometry(t, &m)
 }
 
 func TestGraphicalMotionFallbacks(t *testing.T) {

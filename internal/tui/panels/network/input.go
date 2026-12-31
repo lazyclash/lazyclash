@@ -3,6 +3,7 @@ package network
 import (
 	"strings"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
@@ -12,22 +13,60 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
+const textareaLineLimit = 10000 // Bubbles textarea's maximum line count.
+
 func (p *Model) UpdateInput(msg tea.Msg, locale i18n.Localizer) tea.Cmd {
 	if p.Step != "edit" {
 		return nil
 	}
+	if p.editingDNSYAML() {
+		editor := p.Core.YAML
+		before := editor.Value()
+		cmd, problem := editor.Handle(msg, before)
+		if problem != "" {
+			p.Problem = locale.T(problem)
+		} else if editor.Value() != before {
+			p.Problem, p.Reveal = "", true
+		}
+		return cmd
+	}
 	if area := p.Textarea(p.Focus); area != nil {
-		// Bubbles clamps pasted text to 10,000 lines. Decline the whole
-		// paste instead of applying a silently truncated access policy.
-		if paste, ok := msg.(tea.PasteMsg); ok && area.LineCount()-strings.Count(area.SelectedText(), "\n")+strings.Count(paste.Content, "\n") > 10000 {
+		if p.Kind == "tun" {
+			switch v := msg.(type) {
+			case tea.PasteMsg:
+				v.Content = tunListPaste(v.Content)
+				msg = v
+			case tea.KeyPressMsg:
+				// Bubbles also treats MaxHeight as a limit on Enter.
+				// Use the same insertion path as a multiline paste so the
+				// visible height never limits how many entries can be edited.
+				if key.Matches(v, area.KeyMap.InsertNewline) {
+					msg = tea.PasteMsg{Content: "\n"}
+				}
+			}
+		}
+		// Decline the whole paste to avoid silently truncating a policy.
+		if paste, ok := msg.(tea.PasteMsg); ok && area.LineCount()-strings.Count(area.SelectedText(), "\n")+strings.Count(paste.Content, "\n") > textareaLineLimit {
 			p.Problem = locale.T("access.listTooLong")
+			if p.Kind == "tun" {
+				p.Problem = locale.T("tun.settings.listLimit", textareaLineLimit)
+				p.TUN.invalidList, p.Reveal = p.Focus, true
+			}
 			return nil
 		}
 		before := area.Value()
 		var cmd tea.Cmd
 		*area, cmd = area.Update(msg)
-		if area.Value() != before {
+		changed := area.Value() != before
+		if p.Kind == "tun" {
+			paste, _ := msg.(tea.PasteMsg)
+			if changed || paste.Content != "" {
+				p.TUN.editedLists[p.Focus] = true
+			}
+		}
+		if changed {
 			p.Problem, p.Reveal = "", true
+			p.TUN.invalidList = ""
 		}
 		return cmd
 	}
@@ -66,6 +105,7 @@ func (p *Model) fieldEdited(id string, input *textinput.Model) {
 		p.query.pending, p.query.result = nil, nil
 	}
 	input.Err, p.Problem, p.Plan = nil, "", app.RuntimeSettingsPlan{}
+	p.TUN.invalidList = ""
 	if id == p.Access.bindField {
 		p.Access.bindField, p.Access.bindMessage = "", ""
 	}
@@ -74,11 +114,31 @@ func (p *Model) fieldEdited(id string, input *textinput.Model) {
 }
 
 func (p *Model) HasFieldTooltips() bool {
-	return p.Open && (p.Kind == "proxy" || p.Kind == "control" || p.Kind == "lan") && p.Step == "edit"
+	return p.Open && (p.Kind == "proxy" || p.Kind == "control" || p.Kind == "lan" || p.Kind == "tun") && p.Step == "edit"
+}
+
+// Each segmented field has one help icon shared by all its options.
+func (p *Model) TooltipFocus() string {
+	if p.Kind == "tun" {
+		for _, prefix := range []string{tunStackPrefix, tunDNSPrefix} {
+			if strings.HasPrefix(p.Focus, prefix) {
+				return strings.TrimSuffix(prefix, ".")
+			}
+		}
+	}
+	return p.Focus
 }
 
 func (p *Model) EditingText() bool {
-	return p.Step == "edit" && (p.Field(p.Focus) != nil || p.Textarea(p.Focus) != nil)
+	return p.Step == "edit" && (p.Field(p.Focus) != nil || p.Textarea(p.Focus) != nil || p.editingDNSYAML())
+}
+
+// A segmented field is one Tab stop. Re-enter it at the selected item.
+func segmentTabStop(group widget.Segmented, id string) bool {
+	if group.Contains(group.Focused) {
+		return id == group.Focused
+	}
+	return id == group.Selected
 }
 
 func (p *Model) moveFocus(reverse bool) {
@@ -90,15 +150,22 @@ func (p *Model) moveFocus(reverse bool) {
 // A field may produce a Bubbles command. A dialog action is dispatched by
 // the root, exactly like a click on the corresponding button.
 func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea.Cmd) {
-	if p.Kind == "tun" && !k.IsRepeat {
-		if id, ok := p.TUNKey(k.String()); ok {
-			return id, nil
+	var choices widget.Segmented
+	if p.Kind == "tun" && p.Step == "edit" && !p.EditingText() {
+		choices = p.tunChoices(p.Focus)
+		if _, ok := p.tunSwitch(p.Focus).KeyIntent(k, true); ok {
+			return p.Focus, nil
 		}
 	}
-	var choices widget.Segmented
 	if p.Kind == DNSOverrideID && p.Step == "edit" {
+		if k.IsRepeat && (k.String() == "f2" || k.String() == "ctrl+s") {
+			return "", nil
+		}
 		if id := p.dnsKey(k.String()); id != "" {
 			return id, nil
+		}
+		if p.editingDNSYAML() && k.String() != "tab" && k.String() != "shift+tab" && k.String() != "esc" {
+			return "", p.UpdateInput(k, locale)
 		}
 		for _, prefix := range []string{ModePrefix, IPv6Prefix, scopePrefix} {
 			if strings.HasPrefix(p.Focus, prefix) {
@@ -125,13 +192,14 @@ func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea
 			return p.Focus, nil
 		}
 	}
-	if (p.Focus == ControlEnabledID || p.Focus == AllowLANID || p.Focus == CoreEnabledID) && (key == "enter" || key == "space" || key == " ") {
+	if (p.Focus == ControlEnabledID || p.Focus == AllowLANID || p.Focus == CoreEnabledID || p.Focus == TUNEnableID) && (key == "enter" || key == "space" || key == " ") {
 		return p.Focus, nil
 	}
 	if p.Kind == "lan" && p.Step == "edit" && p.BindKey(key) {
 		return "", nil
 	}
-	if p.Step == "edit" && p.Textarea(p.Focus) != nil && (key == "enter" || key == "up" || key == "down") {
+	if p.Step == "edit" && p.Textarea(p.Focus) != nil && (key == "enter" || key == "up" || key == "down" ||
+		p.Kind == "tun" && (key == "pgup" || key == "pgdown")) {
 		return "", p.UpdateInput(k, locale)
 	}
 	if p.Kind != "" {
@@ -165,7 +233,7 @@ func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea
 			if p.Kind == DNSQueryID {
 				return testDNSID, nil
 			}
-			if p.Kind == DNSOverrideID {
+			if p.Kind == DNSOverrideID || p.Kind == "tun" {
 				p.moveFocus(false)
 				return "", nil
 			}
@@ -187,6 +255,9 @@ func (p *Model) Pointer(event tea.MouseMsg, targets []layout.Region) (hover stri
 	menu := &p.Access.BindMenu
 	if _, wheel := event.(tea.MouseWheelMsg); wheel {
 		vertical := k.Button == tea.MouseWheelUp || k.Button == tea.MouseWheelDown
+		if vertical && p.Kind == "tun" && p.Step == "edit" && p.scrollTUNList(k, targets) {
+			return p.Focus, false
+		}
 		if menu.Open && vertical && menu.Bounds.Contains(k.X, k.Y) {
 			step := 1
 			if k.Button == tea.MouseWheelUp {
@@ -218,7 +289,7 @@ func (p *Model) Pointer(event tea.MouseMsg, targets []layout.Region) (hover stri
 }
 
 func IsDisclosure(id string) bool {
-	if id == routesID || id == advancedID || strings.HasPrefix(id, "ports.route.open.") {
+	if strings.HasPrefix(id, "ports.route.open.") {
 		return true
 	}
 	switch id {

@@ -15,38 +15,40 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
-func TestGeoMaintenanceHintMatchesTheAvailableAction(t *testing.T) {
+func openTestGeoManager(t *testing.T, m Model) Model {
+	t.Helper()
+	m.revealContentFocus()
+	m.layout()
+	m, read := clickTarget(t, m, settings.GeoManagerID)
+	m, _ = update(m, inlineOperationMsg(t, read))
+	if m.form != geoForm || !m.targetVisible("geo.schedule") {
+		t.Fatal("GEO manager did not open")
+	}
+	return m
+}
+
+func TestGeoMaintenanceMatchesAvailableAction(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, active := range []bool{true, false} {
 			s := settingsTestSnapshot()
-			start, pending := "geo.action.prepare", "geo.action.cancelPreparation"
+			s.Service.Active = active
 			if active {
-				s.Service.Active, s.Service.State = true, "active"
-				start, pending = "geo.action.update", "geo.action.stopWaiting"
+				s.Service.State = "active"
 			}
 			m := ready(&fakeBackend{snapshot: s})
 			directionCleanup(t, &m)
-			m.page, m.settings.Tab, m.focus = "settings", settings.Resources, settings.GeoID
+			m.page, m.focus = "settings", settings.GeoManagerID
 			m.width, m.height, m.locale = 120, 32, i18n.New(language)
-			m.revealContentFocus()
-			m.layout()
-			check := func(key string) {
-				t.Helper()
-				rows := strings.Split(ansi.Strip(m.screen), "\n")
-				if !m.targetVisible(settings.GeoID) || !strings.Contains(rows[len(rows)-1], "Enter "+m.tr(key)) {
-					t.Fatalf("expected GeoData action %q in the footer:\n%s", key, ansi.Strip(m.screen))
+			m = openTestGeoManager(t, m)
+			for _, pending := range []bool{false, true} {
+				key := settings.GeoAction(active, pending)
+				if !m.targetVisible("geo.run") || !strings.Contains(ansi.Strip(m.screen), m.tr(key)) {
+					t.Fatalf("expected GEO action %q", key)
 				}
+				m, _ = update(m, special(tea.KeyEnter))
 			}
-			check(start)
-			m, _ = update(m, special(tea.KeyEnter))
-			check(pending)
-			m, _ = update(m, special(tea.KeyEnter))
 			if m.opCtx.Err() == nil {
 				t.Fatal("second activation should cancel the pending request")
-			}
-			m.notification.operation.Key = "refresh"
-			if got := m.contextHelp(); got != m.tr("navigation.hints.busy") {
-				t.Fatalf("unrelated work exposed a GeoData action: %q", got)
 			}
 		}
 	}
@@ -77,11 +79,11 @@ func TestGeoMaintenanceUsesServiceStateAndSupportsStoppingTheWait(t *testing.T) 
 			return nil
 		}
 		m := ready(b)
-		m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Resources, settings.GeoID, 150, 46
-		m.layout()
-		m, run := clickTarget(t, m, settings.GeoID)
+		m.page, m.focus, m.width, m.height = "settings", settings.GeoManagerID, 150, 46
+		m = openTestGeoManager(t, m)
+		m, run := clickTarget(t, m, "geo.run")
 		if !m.busy || run == nil {
-			t.Fatal("resource page did not start an action")
+			t.Fatal("GEO manager did not start an action")
 		}
 		if running {
 			if !strings.Contains(m.screen, m.tr("geo.action.stopWaiting")) {
@@ -93,8 +95,8 @@ func TestGeoMaintenanceUsesServiceStateAndSupportsStoppingTheWait(t *testing.T) 
 			}
 		}
 		m, _ = update(m, inlineOperationMsg(t, run))
-		if len(m.notification.Items) == 0 || m.notification.Items[len(m.notification.Items)-1].Silent {
-			t.Fatal("GeoData completion was hidden from the resource page")
+		if m.geo.result == "" || !strings.Contains(m.geo.result, m.message) {
+			t.Fatal("GEO completion was hidden from the manager")
 		}
 		if running {
 			if updates != 1 || stops != 0 || !strings.Contains(m.message, m.tr("geo.result.stoppedWaiting")) {
@@ -140,13 +142,25 @@ func TestGeoManagerShowsSourcesAndRespectsServiceState(t *testing.T) {
 		m := ready(b)
 		directionCleanup(t, &m)
 		m.width, m.height = 120, 32
-		m.page, m.settings.Tab = "settings", settings.Resources
+		m.page = "settings"
 		focusControl(&m, settings.GeoManagerID)
 		m, read := clickTarget(t, m, settings.GeoManagerID)
 		if m.form != geoForm || m.targetVisible("geo.run") {
 			t.Fatal("inventory should open before preparing files")
 		}
+		before := findTarget(t, m, "geo.close")
+		for _, name := range app.DefaultGeoFiles() {
+			if !strings.Contains(ansi.Strip(m.screen), name) {
+				t.Fatalf("first inventory frame omitted %s", name)
+			}
+		}
+		if strings.Contains(ansi.Strip(m.screen), m.tr("geo.state.missing")) {
+			t.Fatal("the form reported a missing database before checking the inventory")
+		}
 		m, _ = update(m, inlineOperationMsg(t, read))
+		if after := findTarget(t, m, "geo.close"); after != before {
+			t.Fatal("reading the catalog moved the dialog footer")
+		}
 		for _, lang := range []string{i18n.English, i18n.Chinese} {
 			m.locale = i18n.New(lang)
 			for _, size := range [][2]int{{40, 16}, {52, 24}, {80, 24}, {120, 32}, {160, 45}} {
@@ -196,7 +210,7 @@ func TestGeoManagerShowsSourcesAndRespectsServiceState(t *testing.T) {
 func TestGeoManagerDiscardsLateReadsAndHiddenActions(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	directionCleanup(t, &m)
-	m.page, m.settings.Tab = "settings", settings.Resources
+	m.page = "settings"
 	first := m.openGeoManager()
 	m.geoAction("geo.close")
 	second := m.openGeoManager()
@@ -244,7 +258,7 @@ func TestActiveGeoPreservesWatchedSettings(t *testing.T) {
 			m := ready(b.fakeBackend)
 			directionCleanup(t, &m)
 			m.backend = b
-			m.page, m.settings.Tab, m.focus = "settings", settings.Resources, settings.GeoID
+			m.page, m.focus = "settings", settings.GeoManagerID
 			if tc.offline {
 				m.stopRuntime()
 			}

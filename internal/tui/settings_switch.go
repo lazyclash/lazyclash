@@ -47,9 +47,13 @@ func (m *Model) applySettingsSwitch(id string, on bool) tea.Cmd {
 			return m.saveCoreEditor()
 		}
 	case settings.AllowLANToggleID:
-		return m.openLANSettingsToggle(on)
-	case settings.ExternalControlToggleID:
-		return m.openExternalControlSettingsToggle(on)
+		return m.openNetworkEditor("lan", &on)
+	case settings.DNSOverrideToggleID:
+		if m.openCoreEditor(network.DNSOverrideID) {
+			m.network.ReturnFocus = id
+			m.network.Core.DNS.Enabled = on
+		}
+		return nil
 	case "terminal.toggle", "system.toggle", "tun.toggle":
 		return m.applyOverviewSwitch(id, on)
 	case settings.ScrollbarsID:
@@ -77,22 +81,4 @@ func (m *Model) applySettingsSwitch(id string, on bool) tea.Cmd {
 	}
 	key, current, value := settings.ToggleEdit(m.snapshot.CoreSettings, id, on)
 	return m.saveCoreSetting(id, key, current, value)
-}
-
-func (m *Model) openLANSettingsToggle(on bool) tea.Cmd {
-	cmd := m.openNetwork("lan")
-	if cmd == nil || !m.network.Open {
-		return cmd
-	}
-	m.network.PendingLANToggle = &on
-	return cmd
-}
-
-func (m *Model) openExternalControlSettingsToggle(on bool) tea.Cmd {
-	cmd := m.openNetwork("control")
-	if cmd == nil || !m.network.Open {
-		return cmd
-	}
-	m.network.PendingControlToggle = &on
-	return cmd
 }

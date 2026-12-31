@@ -8,9 +8,9 @@ import (
 func newLifecycleCommand() *cobra.Command {
 	var home, name string
 	cmd := &cobra.Command{
-		Use: "__service <prepare|ready|cleanup|supervise|exec-core>", Hidden: true,
+		Use: "__service <prepare|ready|cleanup|supervise|exec-core|watch-tun>", Hidden: true,
 		Args:      cobra.MatchAll(exactArgs(1), onlyValidArgs),
-		ValidArgs: []string{"prepare", "ready", "cleanup", "supervise", "exec-core"},
+		ValidArgs: []string{"prepare", "ready", "cleanup", "supervise", "exec-core", "watch-tun"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			backend, err := app.New(home, name)
 			if err != nil {

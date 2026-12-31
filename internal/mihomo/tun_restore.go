@@ -75,7 +75,7 @@ func (r *TUNRestore) Reapply(opts BuildOptions) ([]byte, error) {
 		err = opts.applyListeners(cfg, opts.listenerFields(), &next)
 	} else {
 		// Disabling must remain possible without rebuilding other settings.
-		err = (BuildOptions{}).applyTUN(cfg, nil)
+		err = opts.applyTUN(cfg, nil)
 	}
 	if err != nil {
 		return nil, err
@@ -85,4 +85,26 @@ func (r *TUNRestore) Reapply(opts BuildOptions) ([]byte, error) {
 		*r = next
 	}
 	return raw, err
+}
+
+// DisableTUNForUpgrade keeps the verified deployment intact outside the
+// sections affected by TUN. The pre-v0.4 recipe can lack restore metadata
+// and can describe settings different from those used by the running core.
+func DisableTUNForUpgrade(deployed, ordinary []byte) ([]byte, error) {
+	cfg, err := decodeConfig(deployed)
+	if err != nil {
+		return nil, err
+	}
+	restored, err := decodeConfig(ordinary)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range []string{"tun", "dns"} {
+		if value, ok := restored[key]; ok {
+			cfg[key] = value
+		} else {
+			delete(cfg, key)
+		}
+	}
+	return cfg.encode()
 }

@@ -1,10 +1,8 @@
 package network
 
 import (
-	"slices"
 	"strings"
 
-	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -21,10 +19,9 @@ import (
 const (
 	IPv6ID        = "settings.ipv6"
 	DNSOverrideID = "settings.dnsOverride"
-	KeepAliveID   = "settings.tcpKeepAlive"
+	GeoScheduleID = "settings.geoAutoUpdate"
 	CoreEnabledID = "ports.coreEnabled"
-	IdleID        = "ports.keepAliveIdle"
-	IntervalID    = "ports.keepAliveInterval"
+	GeoIntervalID = "settings.geoUpdateInterval"
 	NameserversID = "ports.nameservers"
 	ModePrefix    = "ports.dnsMode."
 	IPv6Prefix    = "ports.dnsIPv6."
@@ -50,7 +47,7 @@ func (m Editor) coreChoices(prefix string) widget.Segmented {
 }
 
 func (p *Model) dnsChoices(prefix string, locale i18n.Localizer) widget.Segmented {
-	options := widget.Segmented{Surface: theme.ModalBackground, Focused: p.Focus, Disabled: !p.Core.Enabled}
+	options := widget.Segmented{Surface: theme.ModalBackground, Focused: p.Focus}
 	if prefix == scopePrefix {
 		options.Items = []widget.Segment{{ID: exactID, Label: locale.T("dns.exact")}, {ID: suffixID, Label: locale.T("dns.suffix")}}
 		options.Selected = exactID
@@ -61,15 +58,12 @@ func (p *Model) dnsChoices(prefix string, locale i18n.Localizer) widget.Segmente
 	}
 	options.Items = []widget.Segment{{ID: prefix, Label: locale.T("dns.inherit")}}
 	dns := p.Core.DNS
-	if !p.Core.Enabled {
-		dns = p.Core.savedDNS
-	}
 	if prefix == ModePrefix {
 		options.Selected = prefix + dns.EnhancedMode
-		options.Items = append(options.Items, widget.Segment{ID: prefix + "fake-ip", Label: "Fake-IP"}, widget.Segment{ID: prefix + "redir-host", Label: "Redir-Host"})
+		options.Items = append(options.Items, widget.ValueSegment(prefix, "fake-ip"), widget.ValueSegment(prefix, "redir-host"))
 	} else {
 		options.Selected = prefix + dns.IPv6
-		options.Items = append(options.Items, widget.Segment{ID: prefix + "on", Label: locale.T("dashboard.control.on")}, widget.Segment{ID: prefix + "off", Label: locale.T("dashboard.control.off")})
+		options.Items = append(options.Items, widget.Segment{ID: prefix + "on", Label: "true"}, widget.Segment{ID: prefix + "off", Label: "false"})
 	}
 	return options
 }
@@ -77,16 +71,9 @@ func (p *Model) dnsChoices(prefix string, locale i18n.Localizer) widget.Segmente
 // Tab moves between fields. Arrow keys move within a segmented choice.
 // Re-enter each group at its saved choice, even after wrapping on narrow screens.
 func (p *Model) dnsTabStop(id string, locale i18n.Localizer) bool {
-	if slices.Contains(dnsTabs, id) {
-		return id == p.Core.tab
-	}
 	for _, prefix := range []string{ModePrefix, IPv6Prefix, scopePrefix} {
 		if strings.HasPrefix(id, prefix) {
-			options := p.dnsChoices(prefix, locale)
-			if options.Contains(options.Focused) {
-				return id == options.Focused
-			}
-			return id == options.Selected
+			return segmentTabStop(p.dnsChoices(prefix, locale), id)
 		}
 	}
 	return true
@@ -107,54 +94,30 @@ func (m Editor) CoreProposal() (app.CoreSettingsEdit, bool) {
 		if c.page != "" {
 			return edit, false
 		}
-		next := c.savedDNS
-		if c.Enabled {
-			next = c.DNS
-			if !m.readDNS(&next) {
-				return edit, false
-			}
+		next, ok := m.dnsPreset()
+		if !ok {
+			return edit, false
 		}
-		next.Enabled = c.Enabled
 		edit.DNS = &next
 		return edit, next != c.savedDNS
 	}
-	k, id, err := p.keepAliveProposal(false)
-	if err != nil {
-		p.Problem, p.Focus, p.Reveal, p.Field(id).Err = m.Locale.T("keepalive.invalid"), id, true, err
+	if p.Kind != GeoScheduleID {
 		return edit, false
 	}
-	edit.KeepAlive = &k
-	return edit, k != c.original.KeepAlive()
-}
-
-// Only the exit check includes timers that would reappear on re-enabling.
-func (p *Model) keepAliveProposal(includeHidden bool) (mihomo.KeepAliveSettings, string, error) {
-	c := p.Core
-	k := c.original.KeepAlive()
-	k.Enabled = c.Enabled
-	if k.Enabled || includeHidden {
-		for _, id := range []string{IdleID, IntervalID} {
-			input := p.Access.Inputs[id]
-			v := strings.TrimSpace(input.Value())
-			if v == "" {
-				continue // Clearing a timer retains the saved interval.
-			}
-			key := "keep-alive-idle"
-			if id == IntervalID {
-				key = "keep-alive-interval"
-			}
-			next, err := c.original.With(key, v)
-			if err != nil {
-				return k, id, err
-			}
-			if id == IdleID {
-				k.Idle = next.KeepAliveIdle
-			} else {
-				k.Interval = next.KeepAliveInterval
-			}
+	schedule := c.original.GeoSchedule()
+	schedule.Enabled = c.Enabled
+	if c.Enabled {
+		field := p.Field(GeoIntervalID)
+		schedule.Interval = strings.TrimSpace(field.Value())
+		next, err := c.original.WithGeoSchedule(schedule)
+		if err != nil {
+			p.Problem, p.Focus, p.Reveal, field.Err = m.Locale.T("geo.invalidInterval"), GeoIntervalID, true, err
+			return edit, false
 		}
+		schedule = next.GeoSchedule()
 	}
-	return k, "", nil
+	edit.Geo = &schedule
+	return edit, schedule != c.original.GeoSchedule()
 }
 
 func (m Editor) CoreFields(d *modal.Document) {
@@ -167,21 +130,21 @@ func (m Editor) CoreFields(d *modal.Document) {
 		}
 		return
 	}
-	if p.Kind == KeepAliveID {
-		m.ControlSwitch(d, CoreEnabledID, m.Locale.T("keepalive.enable"), c.Enabled)
+	if p.Kind == GeoScheduleID {
+		m.ControlSwitch(d, CoreEnabledID, m.Locale.T("geo.enable"), c.Enabled)
 		d.Blank()
-		idle := widget.InputLabel{Text: m.Locale.T("settings.keepAliveIdle"), Unit: m.Locale.T("keepalive.seconds")}
-		interval := widget.InputLabel{Text: m.Locale.T("settings.keepAliveInterval"), Unit: idle.Unit}
-		columns := widget.NewFieldLayout(d.Width, 16, m.Rows.Icons, idle, interval)
-		m.keepAliveInput(d, columns, IdleID, idle, c.original.KeepAliveIdle)
-		d.Blank()
-		m.keepAliveInput(d, columns, IntervalID, interval, c.original.KeepAliveInterval)
+		label := widget.InputLabel{Text: m.Locale.T(GeoIntervalID), Unit: m.Locale.T("geo.hours")}
 		if c.Enabled {
-			d.Line(theme.Render(m.Locale.T("keepalive.description"), theme.Muted, theme.ModalBackground, false))
-			if p.Focus == IdleID || p.Focus == IntervalID {
-				d.FocusedRowEnd = len(d.Lines)
-			}
+			options := m.accessInputOptions(GeoIntervalID, d.Width)
+			options.ClearID, options.Compact = "", m.Height < 20
+			options.Invalid = p.Problem != "" && p.Focus == GeoIntervalID
+			columns := widget.NewFieldLayout(d.Width, 16, m.Rows.Icons, label)
+			AppendAccessFields(d, 0, columns.Input(p.Field(GeoIntervalID), options, label))
+		} else {
+			d.ReviewRow(label.Text, m.Locale.T("settings.hours", c.original.GeoUpdateInterval))
 		}
+		d.Blank()
+		d.Hint(m.Locale.T("settings.geoRestart"))
 		return
 	}
 	m.dnsFields(d)
@@ -191,10 +154,6 @@ func (m Editor) dnsBasic(d *modal.Document) {
 	p := m.Panel
 	c := p.Core
 	m.ControlSwitch(d, CoreEnabledID, m.Locale.T("dns.enable"), c.Enabled)
-	d.Line(theme.Render(m.Locale.T("dns.description"), theme.Muted, theme.ModalBackground, false))
-	if m.TUN {
-		d.Line(theme.Render(m.Locale.T("dns.tun"), theme.Warning, theme.ModalBackground, false))
-	}
 	d.Blank()
 	for _, pair := range [][2]string{{ModePrefix, "dns.mode"}, {IPv6Prefix, "dns.ipv6"}} {
 		d.PreferGap()
@@ -209,62 +168,45 @@ func (m Editor) dnsBasic(d *modal.Document) {
 			AppendAccessFields(d, 0, options.Layout(d.Width))
 		}
 	}
-	if c.Enabled {
-		d.Blank()
-		label, below := modal.FieldRule(m.Locale.T("dns.upstreams"), m.Locale.T("dns.upstreamRule"), d.Width)
-		d.Line(label)
-		m.Textarea(d, NameserversID, p.Problem != "" && p.Focus == NameserversID)
-		if below != "" {
-			d.Line(below)
-			if p.Focus == NameserversID {
-				d.FocusedRowEnd = len(d.Lines)
-			}
-		}
-		return
-	}
 	d.Blank()
-	d.ReviewRow(m.Locale.T("dns.upstreams"), m.savedDNSCount(c.savedDNS.Nameservers))
-}
-
-func (m Editor) keepAliveInput(d *modal.Document, columns widget.FieldLayout, id string, label widget.InputLabel, saved string) {
-	if !m.Panel.Core.Enabled {
-		d.ReviewRow(label.Text, m.Locale.T("settings.seconds", saved))
-		return
+	d.Label(m.Locale.T("dns.servers"))
+	d.Hint(m.Locale.T("dns.upstreamRule"))
+	for _, field := range []struct{ id, label string }{
+		{NameserversID, "dns.upstreams"}, {bootstrapID, "dns.bootstrap"}, {proxyDNSID, "dns.proxy"},
+	} {
+		d.PreferGap()
+		d.Line(m.Locale.T(field.label))
+		m.Textarea(d, field.id, p.Problem != "" && p.Focus == field.id)
 	}
-	options := m.accessInputOptions(id, d.Width)
-	options.ClearID = ""
-	options.Compact = m.Height < 20
-	field := columns.Input(m.Panel.Field(id), options, label)
-	AppendAccessFields(d, 0, field)
 }
 
 func (m Editor) CoreReview(d *modal.Document) {
 	edit := m.Panel.Core.Edit
 	state := m.Locale.T("dashboard.control.off")
 	if edit.IPv6 != "" {
-		from, to := m.Locale.T("dashboard.control.on"), state
-		if edit.IPv6 == "on" {
-			from, to = to, from
-		}
-		d.ReviewRow(m.Locale.T(IPv6ID), from+" → "+to)
+		d.ReviewRow(m.Locale.T(IPv6ID), boolChange(m.Panel.Core.original.IPv6 == "on", edit.IPv6 == "on"))
 		if m.TUN {
 			d.Line(m.Locale.T("settings.ipv6TUN"))
 		}
-	} else if k := edit.KeepAlive; k != nil {
-		if k.Enabled {
+	} else if schedule := edit.Geo; schedule != nil {
+		if schedule.Enabled {
 			state = m.Locale.T("dashboard.control.on")
 		}
-		d.ReviewRow(m.Locale.T(KeepAliveID), state)
-		d.ReviewRow(m.Locale.T("settings.keepAliveIdle"), m.Locale.T("settings.seconds", k.Idle))
-		d.ReviewRow(m.Locale.T("settings.keepAliveInterval"), m.Locale.T("settings.seconds", k.Interval))
+		d.ReviewRow(m.Locale.T(GeoScheduleID), state)
+		d.ReviewRow(m.Locale.T(GeoIntervalID), m.Locale.T("settings.hours", schedule.Interval))
 	} else if v := edit.DNS; v != nil {
 		if v.Enabled {
 			state = m.Locale.T("dashboard.control.on")
 		}
 		d.ReviewRow(m.Locale.T(DNSOverrideID), state)
 		if v.Enabled {
-			d.ReviewRow(m.Locale.T("dns.mode"), m.coreChoiceLabel(ModePrefix))
-			d.ReviewRow(m.Locale.T("dns.ipv6"), m.coreChoiceLabel(IPv6Prefix))
+			resolver := m.Locale.T("dashboard.control.on")
+			if v.DisableDNS {
+				resolver = m.Locale.T("dashboard.control.off")
+			}
+			d.ReviewRow(m.Locale.T("dns.enable"), resolver)
+			d.ReviewRow(m.Locale.T("dns.mode"), m.coreChoiceLabel(ModePrefix, v.EnhancedMode))
+			d.ReviewRow(m.Locale.T("dns.ipv6"), m.coreChoiceLabel(IPv6Prefix, v.IPv6))
 			d.ReviewRow(m.Locale.T("dns.upstreams"), m.savedDNSCount(v.Nameservers))
 			rules, _ := v.RouteList()
 			d.ReviewRow(m.Locale.T("dns.routes"), m.Locale.T("dns.count", len(rules)))
@@ -281,10 +223,9 @@ func (m Editor) CoreReview(d *modal.Document) {
 	}
 }
 
-func (m Editor) coreChoiceLabel(prefix string) string {
-	options := m.coreChoices(prefix)
-	for _, option := range options.Items {
-		if option.ID == options.Selected {
+func (m Editor) coreChoiceLabel(prefix, value string) string {
+	for _, option := range m.coreChoices(prefix).Items {
+		if option.ID == prefix+value {
 			return option.Label
 		}
 	}
@@ -298,24 +239,15 @@ func NewCoreEditor(id string, s app.Snapshot, locale i18n.Localizer) Model {
 	if id == IPv6ID {
 		p.Core.Enabled = s.CoreSettings.IPv6 == "on"
 	} else if id == DNSOverrideID {
-		p.Core.Enabled = s.DNSOverride.Enabled
-		p.Core.savedDNS, p.Core.DNS = s.DNSOverride, s.DNSOverride
-		area := widget.NewTextarea(s.DNSOverride.Nameservers, "", 3)
-		p.Access.Areas = map[string]*textarea.Model{NameserversID: area}
-		p.initDNS(s)
-		if area.Err != nil {
-			p.Problem = locale.T("access.listTooLong")
-		}
-	} else {
-		k := s.CoreSettings.KeepAlive()
-		p.Core.Enabled = k.Enabled
-		p.Access.Inputs = make(map[string]*textinput.Model)
-		for field, value := range map[string]string{IdleID: k.Idle, IntervalID: k.Interval} {
-			v := textinput.New()
-			v.SetValue(value)
-			v.Placeholder = value
-			p.Access.Inputs[field] = &v
-		}
+		p.Core.savedDNS = s.DNSOverride
+		p.initDNS(s, locale)
+	} else if id == GeoScheduleID {
+		schedule := s.CoreSettings.GeoSchedule()
+		p.Core.Enabled = schedule.Enabled
+		field := textinput.New()
+		field.SetValue(schedule.Interval)
+		field.CursorEnd()
+		p.Access.Inputs = map[string]*textinput.Model{GeoIntervalID: &field}
 	}
 	return p
 }
@@ -329,7 +261,7 @@ func (m Editor) ActivateCoreField(id string) (bool, tea.Cmd) {
 	}
 	if id == CoreEnabledID {
 		p.Core.Enabled = !p.Core.Enabled
-	} else if p.Core.Enabled {
+	} else if p.Kind == DNSOverrideID || p.Core.Enabled {
 		switch {
 		case p.Kind == DNSOverrideID && m.coreChoices(ModePrefix).Contains(id):
 			p.Core.DNS.EnhancedMode = strings.TrimPrefix(id, ModePrefix)

@@ -39,16 +39,10 @@ func (b *terminalBackend) SetTerminalProxy(_ context.Context, enabled bool) erro
 	return nil
 }
 
-func (b *terminalBackend) UpdateTerminalIntegration(context.Context) error {
-	b.snapshot.TerminalProxy.State = "off"
-	b.snapshot.TerminalProxy.Installed = true
-	return nil
-}
-
 func TestOutdatedTerminalIntegrationCanUpdateWithStoppedCore(t *testing.T) {
 	b := &terminalBackend{fakeBackend: hostTUNBackend()}
 	b.snapshot.Service.Active = false
-	b.snapshot.TerminalProxy = shellproxy.Status{Shell: "bash", State: "outdated"}
+	b.snapshot.TerminalProxy = shellproxy.Status{Shell: "bash", State: "outdated", Integration: "outdated"}
 	m := ready(b.fakeBackend)
 	m.backend = b
 	defer m.stopRuntime()

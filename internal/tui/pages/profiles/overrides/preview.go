@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -342,10 +343,12 @@ func (v View) Diagnostics() string {
 		case path == "tun.enable":
 			key = "customization.managed_tun_switch"
 		case strings.HasPrefix(path, "tun.") && field.Effective == mihomo.EditSourceSettings:
-			value := layout.Clean(mihomo.TUNFieldText(c.Draft.View.TUNFields[strings.TrimPrefix(path, "tun.")]))
-			if value == "" {
-				value = "[]"
+			name := strings.TrimPrefix(path, "tun.")
+			if !slices.Contains(mihomo.TUNSettingKeys(), name) {
+				key = "customization.managed_tun_exclude"
+				break
 			}
+			value := networkview.TUNValue(v.Locale, name, c.Draft.View.TUNFields[name])
 			lines = append(lines, v.Locale.T("customization.managed_tun_field", path, v.source(field.Input), value))
 			continue
 		case field.Effective == mihomo.EditSourceAutomatic:
@@ -375,11 +378,13 @@ func (v View) TUNPreview() string {
 		path := "tun." + key
 		field := report.Ownership[path]
 		value, present := report.TUNFields[key]
-		if !present && field.Effective != mihomo.EditSourceNative {
+		if !present && field.Effective != mihomo.EditSourceSettings {
 			continue
 		}
 		label := layout.Clean(path)
-		if present {
+		if field.Effective == mihomo.EditSourceSettings {
+			label += " = " + networkview.TUNValue(v.Locale, key, value)
+		} else if present {
 			text := layout.Clean(mihomo.TUNFieldText(value))
 			if text == "" {
 				if _, ok := value.(string); ok {
@@ -401,11 +406,9 @@ func (v View) source(source mihomo.EditSource) string {
 	key := "base"
 	switch source {
 	case mihomo.EditSourceSettings:
-		return v.Locale.T("tun.settings.pinned")
+		return v.Locale.T("tun.settings.source")
 	case mihomo.EditSourceTUN:
 		return v.Locale.T("customization.origin.tun")
-	case mihomo.EditSourceNative:
-		return v.Locale.T("tun.settings.native")
 	case mihomo.EditSourceAutomatic:
 		return v.Locale.T("tun.auto")
 	case mihomo.EditSourceOverlay:

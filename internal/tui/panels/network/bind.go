@@ -1,8 +1,10 @@
 package network
 
 import (
+	"context"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
@@ -21,10 +23,36 @@ const (
 
 // The address picker fits wrapped options into the dialog document and shares its viewport.
 type bindMenuState struct {
+	request          *bindRequest
 	items            []widget.MenuItem
 	Open             bool
 	Selected, offset int
 	Bounds           layout.Region
+}
+
+type bindRequest struct{ cancel context.CancelFunc }
+
+type BindAddressesResult struct {
+	request   *bindRequest
+	addresses []app.BindAddressOption
+}
+
+// Address suggestions are optional. They must never delay editing or cause a
+// returned list to reinitialize the form that the user has started editing.
+func (m Editor) LoadBindAddresses(ctx context.Context, read func(context.Context) []app.BindAddressOption) tea.Cmd {
+	ctx, cancel := context.WithCancel(ctx)
+	request := &bindRequest{cancel}
+	m.Panel.Access.BindMenu.request = request
+	return func() tea.Msg {
+		return BindAddressesResult{request, read(ctx)}
+	}
+}
+
+func (menu *bindMenuState) cancelRequest() {
+	if menu.request != nil {
+		menu.request.cancel()
+		menu.request = nil
+	}
 }
 
 func (m *bindMenuState) move(delta int) {
@@ -49,13 +77,17 @@ func (p *Model) bindDialogWidth(icons widget.Icons) int {
 	return width
 }
 
-func (m Editor) initBindMenu(addresses []app.BindAddressOption) {
-	if len(addresses) == 0 {
+func (m Editor) AcceptBindAddresses(result BindAddressesResult) {
+	menu := &m.Panel.Access.BindMenu
+	if !m.Panel.Open || m.Panel.Kind != "lan" || result.request == nil || menu.request != result.request {
 		return
 	}
-	menu := &m.Panel.Access.BindMenu
+	menu.cancelRequest()
+	if len(result.addresses) == 0 {
+		return
+	}
 	menu.items = []widget.MenuItem{{ID: "*", Label: m.Locale.T("access.allInterfaces")}}
-	for _, addr := range addresses {
+	for _, addr := range result.addresses {
 		menu.items = append(menu.items, widget.MenuItem{ID: addr.Address, Label: addr.Address + "  " + addr.Interface})
 	}
 }
@@ -140,6 +172,9 @@ func (p *Model) BindKey(key string) bool {
 func (m Editor) drawBindChoices(d *modal.Document, columns widget.FieldLayout) {
 	p := m.Panel
 	menu := &p.Access.BindMenu
+	if menu.request != nil {
+		return
+	}
 	if len(menu.items) == 0 {
 		d.Blank()
 		d.Control(BindAllID, m.Locale.T("access.allInterfaces"), p.Focus, widget.ButtonModalSecondary)
